@@ -289,6 +289,7 @@ function App() {
   const data = sim ? sample(playing) : stats;
   const panel = (
     <Progress
+      sim={sim}
       stats={data}
       playing={playing}
       online={sim || s.online}

@@ -606,3 +606,88 @@ aside h2 img {
   color: var(--mint);
   white-space: nowrap;
 }
+.rankGoal h3,
+.pool h3 {
+  margin: 0 auto 0 0;
+}
+.rankGoal .tools,
+.pool .tools {
+  margin-bottom: 12px;
+}
+.rankGoal label {
+  display: grid;
+  gap: 7px;
+  font: inherit;
+  letter-spacing: normal;
+  color: var(--dim);
+  flex: 1;
+  min-width: 108px;
+}
+.rankGoal input,
+.rankGoal select {
+  min-width: 0;
+  color: #edf2fc;
+  width: 100%;
+}
+.rankGoal form .tools:last-child {
+  margin: 15px 0 0;
+}
+.goalSummary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.goalSummary span {
+  color: var(--mint);
+  font-weight: 600;
+}
+.rankGoal progress {
+  width: 100%;
+  accent-color: var(--mint);
+  height: 10px;
+  margin: 10px 0;
+}
+.poolTable {
+  overflow: auto;
+  max-height: 420px;
+  margin: 12px 0;
+  scrollbar-color: #364756 transparent;
+}
+.pool table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.pool th,
+.pool td {
+  text-align: right;
+  white-space: nowrap;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.pool thead th {
+  background: #131923;
+  position: sticky;
+  top: 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+.pool th:first-child {
+  text-align: left;
+}
+.pool th div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pool td span {
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.pool img {
+  width: 34px;
+}
+.pool tbody tr:hover {
+  background: #18232d;
+}

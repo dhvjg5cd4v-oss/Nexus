@@ -1,4 +1,4 @@
-use crate::Config;
+use crate::{progress::Goal, Config};
 use rusqlite::{Connection, Result};
 pub struct Store(Connection);
 impl Store {
@@ -14,6 +14,7 @@ impl Store {
             db.execute_batch("ALTER TABLE ladder ADD COLUMN observed INTEGER")?;
         }
         db.execute_batch("CREATE INDEX IF NOT EXISTS ladder_account ON ladder(account,queue,id)")?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS goals(account TEXT NOT NULL, queue INTEGER NOT NULL, target INTEGER NOT NULL, gain INTEGER NOT NULL, start INTEGER NOT NULL, PRIMARY KEY(account,queue))")?;
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -72,5 +73,41 @@ impl Store {
             Ok((r.get(0)?, r.get(1)?))
         })?;
         rows.collect()
+    }
+}
+
+impl Store {
+    pub fn goal(&self, account: &str, queue: u64) -> Result<Option<Goal>> {
+        use rusqlite::OptionalExtension;
+        self.0
+            .query_row(
+                "SELECT target,gain,start FROM goals WHERE account=? AND queue=?",
+                rusqlite::params![account, queue],
+                |r| {
+                    Ok(Goal {
+                        target: r.get(0)?,
+                        gain: r.get(1)?,
+                        start: r.get(2)?,
+                    })
+                },
+            )
+            .optional()
+    }
+    pub fn save_goal(&self, account: &str, queue: u64, goal: Option<Goal>) -> Result<()> {
+        if let Some(g) = goal {
+            if !(0..=12800).contains(&g.target) || !(1..=100).contains(&g.gain) {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            self.0.execute(
+                "REPLACE INTO goals(account,queue,target,gain,start) VALUES(?,?,?,?,?)",
+                rusqlite::params![account, queue, g.target, g.gain, g.start],
+            )?;
+        } else {
+            self.0.execute(
+                "DELETE FROM goals WHERE account=? AND queue=?",
+                rusqlite::params![account, queue],
+            )?;
+        }
+        Ok(())
     }
 }

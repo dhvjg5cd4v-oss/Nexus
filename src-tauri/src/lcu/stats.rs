@@ -3,8 +3,9 @@ use crate::progress::{self, Session, QUEUES};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-async fn history(client: &Client, account: &str) -> Option<Vec<Value>> {
+async fn history(client: &Client, account: &str) -> Option<(Vec<Value>, bool)> {
     let mut rows = vec![];
+    let mut complete = true;
     let mut target = "current-summoner";
     for start in [0, 20, 40] {
         let path = |target: &str| {
@@ -24,7 +25,10 @@ async fn history(client: &Client, account: &str) -> Option<Vec<Value>> {
                 client.get(&path(target)).await?
             }
             _ if start == 0 => return None,
-            _ => break,
+            _ => {
+                complete = false;
+                break;
+            }
         };
         let games = page["games"]["games"].as_array()?;
         if games.is_empty() {
@@ -37,16 +41,13 @@ async fn history(client: &Client, account: &str) -> Option<Vec<Value>> {
                 rows.push(game.clone());
             }
         }
-        if rows.len() == before
-            || QUEUES
-                .iter()
-                .all(|(id, _)| rows.iter().filter(|g| g["queueId"] == *id).count() >= 10)
-        {
+        if rows.len() == before {
             break;
         }
     }
     rows.sort_by_key(|g| std::cmp::Reverse(g["gameCreation"].as_u64().unwrap_or(0)));
-    Some(rows)
+    rows.truncate(60);
+    Some((rows, complete))
 }
 
 // This API has no LCU authentication and must never receive its headers.
@@ -122,11 +123,16 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                     .await
                     .is_some_and(|p| p["puuid"] == account)
                 {
-                    data = session.build(&me, &rank.unwrap_or_default(), h.as_deref());
+                    data = session.build(
+                        &me,
+                        &rank.unwrap_or_default(),
+                        h.as_ref().map(|(rows, _)| rows.as_slice()),
+                    );
                     if let Some(p) = data.as_mut() {
                         p.pages = crate::loadout::pages(&pages.unwrap_or_default());
                         let state = shared.lock().unwrap();
                         for (q, (id, _)) in p.queues.iter_mut().zip(QUEUES) {
+                            q.history_ok &= h.as_ref().is_some_and(|(_, complete)| *complete);
                             if let Some(total) =
                                 q.lp.and_then(|lp| progress::points(&q.tier, &q.division, lp))
                             {
@@ -143,6 +149,9 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                 next = Instant::now() + Duration::from_secs(8);
             }
             let mut new = data.unwrap_or_default();
+            for (q, (id, _)) in new.queues.iter_mut().zip(QUEUES) {
+                q.goal = state.db.goal(&new.account, id).unwrap_or_default();
+            }
             new.live = state.progress.live.take();
             state.progress = new;
         }

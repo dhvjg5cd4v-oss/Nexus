@@ -1,5 +1,6 @@
 use nexus::{
     lcu::{monitor, Shared, State},
+    progress::{Goal, QUEUES},
     storage::Store,
     Config,
 };
@@ -15,6 +16,48 @@ fn snapshot(state: tauri::State<Shared>) -> Result<serde_json::Value, String> {
     Ok(
         serde_json::json!({"progress":app.progress,"paused":app.paused,"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
     )
+}
+#[tauri::command]
+fn set_goal(
+    state: tauri::State<Shared>,
+    name: String,
+    index: usize,
+    target: Option<i64>,
+    gain: i64,
+) -> Result<Option<Goal>, String> {
+    let mut app = state.lock().unwrap();
+    if app.paused
+        || !app.status.online
+        || app.progress.account.is_empty()
+        || app.progress.name != name
+    {
+        return Err("Confira a conta conectada.".into());
+    }
+    let (qid, _) = *QUEUES.get(index).ok_or("Fila desconhecida")?;
+    let q = app.progress.queues.get(index).ok_or("Fila indisponível")?;
+    let goal = if let Some(target) = target {
+        let current = q.points.ok_or("Elo indisponível")?;
+        if target <= current {
+            return Err("Escolha uma meta acima do elo atual.".into());
+        }
+        let start = q
+            .goal
+            .filter(|g| g.target == target)
+            .map(|g| g.start)
+            .unwrap_or(current);
+        Some(Goal {
+            target,
+            gain,
+            start,
+        })
+    } else {
+        None
+    };
+    app.db
+        .save_goal(&app.progress.account, qid, goal)
+        .map_err(|_| "Não foi possível salvar a meta.")?;
+    app.progress.queues[index].goal = goal;
+    Ok(goal)
 }
 #[tauri::command]
 fn save(state: tauri::State<Shared>, config: Config) -> Result<(), String> {
@@ -96,7 +139,9 @@ pub fn start() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, save, pause, compact])
+        .invoke_handler(tauri::generate_handler![
+            snapshot, save, pause, compact, set_goal
+        ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar Nexus")
 }

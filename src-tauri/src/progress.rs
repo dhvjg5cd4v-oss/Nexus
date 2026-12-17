@@ -6,6 +6,8 @@ pub const QUEUES: [(u64, &str); 2] = [(420, "RANKED_SOLO_5x5"), (440, "RANKED_FL
 
 #[derive(Default, Serialize)]
 pub struct Progress {
+    #[serde(skip)]
+    pub account: String,
     pub pages: Vec<crate::loadout::Page>,
     pub name: String,
     pub icon: Option<u64>,
@@ -14,6 +16,9 @@ pub struct Progress {
 }
 #[derive(Serialize)]
 pub struct Queue {
+    pub points: Option<i64>,
+    pub goal: Option<Goal>,
+    pub pool: Vec<Champion>,
     pub tier: String,
     pub division: String,
     pub lp: Option<i64>,
@@ -26,6 +31,39 @@ pub struct Queue {
     pub history_ok: bool,
     pub series: Vec<(i64, i64)>,
     pub changes: Vec<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
+pub struct Goal {
+    pub target: i64,
+    pub gain: i64,
+    pub start: i64,
+}
+
+#[derive(Default, Serialize)]
+pub struct Champion {
+    pub id: u64,
+    pub games: usize,
+    pub wins: usize,
+    pub totals: Option<[u64; 3]>,
+}
+
+fn pool(games: &[Game]) -> Vec<Champion> {
+    let mut rows = std::collections::BTreeMap::new();
+    for g in games {
+        let row = rows.entry(g.champion).or_insert(Champion {
+            id: g.champion,
+            totals: Some([0; 3]),
+            ..Default::default()
+        });
+        row.games += 1;
+        row.wins += usize::from(g.win);
+        row.totals = row
+            .totals
+            .zip(g.kda)
+            .map(|(old, new)| std::array::from_fn(|i| old[i].saturating_add(new[i])));
+    }
+    rows.into_values().collect()
 }
 #[derive(Serialize)]
 pub struct Game {
@@ -137,6 +175,7 @@ impl Session {
             name.push_str(tag);
         }
         let mut result = Progress {
+            account: account.into(),
             name,
             icon: me["profileIconId"].as_u64(),
             ..Default::default()
@@ -184,8 +223,12 @@ impl Session {
             }
             let streak = games.iter().take_while(|g| g.win).count();
             let ongoing = streak > 0 && streak == games.len();
+            let pool = pool(&games);
             games.truncate(10);
             result.queues.push(Queue {
+                pool,
+                goal: None,
+                points: lp.and_then(|n| points(tier, div, n)),
                 tier: tier.into(),
                 division: div.into(),
                 lp,

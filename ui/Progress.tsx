@@ -2,6 +2,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState, useEffect } from "react";
 import { Activity, Flame, PanelsTopLeft, Trophy } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { RankGoal, type Goal } from "./RankGoal";
+import { ChampionPool, type Champion } from "./ChampionPool";
 import { LpChart } from "./LpChart";
 import type { Page } from "./Loadout";
 type Kda = number[] | null;
@@ -16,6 +18,9 @@ type Live = {
 };
 type Game = { champion: number; win: boolean; kda: Kda };
 type Queue = {
+  goal: Goal | null;
+  points: number | null;
+  pool: Champion[];
   tier: string;
   division: string;
   lp: number | null;
@@ -42,6 +47,13 @@ export const compact = isTauri()
 const signed = (n: number | null) => (n == null ? "—" : (n > 0 ? "+" : "") + n);
 export function sample(playing: boolean): Stats {
   const queue = (flex: boolean): Queue => ({
+    goal: null,
+    points: flex ? 1234 : 2478,
+    pool: [
+      { id: 103, games: 5, wins: flex ? 2 : 4, totals: [28, 15, 57] },
+      { id: 99, games: 3, wins: flex ? 1 : 2, totals: [17, 9, 34] },
+      { id: 50, games: 2, wins: flex ? 2 : 1, totals: [10, 6, 24] },
+    ],
     tier: flex ? "GOLD" : "DIAMOND",
     division: "IV",
     lp: flex ? 34 : 78,
@@ -132,12 +144,14 @@ const tiers: Record<string, string> = {
   UNRANKED: "Sem classificação",
 };
 export function Progress({
+  sim,
   stats,
   playing,
   online,
   version,
   champ,
 }: {
+  sim: boolean;
   stats: Stats | null;
   playing: boolean;
   online: boolean;
@@ -270,7 +284,21 @@ export function Progress({
           </section>
           {!compact && (
             <>
+              <RankGoal
+                key={JSON.stringify([sim, stats.name, index])}
+                saved={q.goal}
+                points={q.points}
+                index={index}
+                name={stats.name}
+                sim={sim}
+              />
               <LpChart series={q.series} />
+              <ChampionPool
+                pool={q.pool}
+                ok={q.history_ok}
+                champ={champ}
+                cdn={cdn}
+              />
               {!!q.changes.length && (
                 <section>
                   <h3>Variações de LP</h3>

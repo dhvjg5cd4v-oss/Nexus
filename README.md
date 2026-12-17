@@ -1,4 +1,4 @@
-# Nexus 0.4.0
+# Nexus 0.5.0
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -45,6 +45,18 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 Selecione Solo/Duo ou Flex em **Progresso**. A janela compacta compartilha essa escolha e fica acima de janelas comuns. Tela cheia exclusiva pode ocultá-la. A seção ao vivo acompanha a partida atual independentemente do filtro do histórico.
 
+### Meta de elo
+
+Em **Progresso → Definir meta**, escolha o elo, a divisão, o LP alvo e o ganho esperado por vitória. O valor inicial sugerido é 20 LP e pode ser ajustado. A estimativa arredonda para cima o LP restante dividido pelo ganho informado. Ela pressupõe vitórias consecutivas e ganho constante. A barra mede o avanço desde a definição do alvo. Acima de Mestre, defina a meta em LP, pois os cortes de Grão-Mestre e Desafiante variam.
+
+O SQLite mantém cada meta por conta e fila até sua alteração ou remoção. As metas da simulação ficam em memória. Se o elo atual estiver indisponível, a estimativa fica suspensa.
+
+### Champion Pool
+
+A tabela agrupa as partidas válidas da fila selecionada entre até 60 jogos recentes de todos os modos. Ordene por jogos, taxa de vitória ou KDA e filtre por mínimo de 1, 3, 5 ou 10 partidas. O KDA soma abates e assistências e divide pelas mortes acumuladas. Se não houver mortes, a tabela sinaliza isso e usa divisor 1 para ordenar. Dados ausentes aparecem como travessão. O resumo e a lista de partidas recentes permanecem limitados a dez jogos.
+
+### Fontes de dados
+
 O perfil e o elo usam GET em /lol-summoner/v1/current-summoner e /lol-ranked/v1/current-ranked-stats. O histórico usa /lol-match-history/v1/products/lol/{current-summoner ou PUUID}/matches em até três páginas. O painel mostra até dez partidas da fila. O sinal + marca o limite inferior da sequência quando todas as partidas disponíveis são vitórias. O resultado depende da cobertura e do atraso do histórico local.
 
 A sessão compara os contadores e os pontos desde a primeira leitura válida por conta e fila após abrir o Nexus. O saldo considera 100 LP por divisão até Mestre. Reinícios de temporada podem distorcer o saldo. O SQLite guarda o PUUID, a fila e leituras de pontos com horário. A cada atualização da fila, mantém até 31 dias de leituras e preserva as últimas 11 mesmo que mais antigas. O gráfico mostra o saldo desde a primeira leitura nas últimas 24 horas, 7 dias ou 30 dias. Cada mudança de pontos e a primeira leitura após 24 horas sem registro geram uma amostra. Dados anteriores à 0.4.0 não têm horário e aparecem somente nas variações. Cada variação pode cobrir várias partidas. O perfil e o placar ao vivo ficam em memória.
@@ -77,6 +89,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 0.5.0, testes Rust cobrem isolamento das metas, dados incompletos, resultados sem mortes, remakes e a separação entre o resumo e o Champion Pool. A simulação no Chromium verificou edição, troca de fila, cálculo de vitórias, filtros e ordenação.
+
 Na 0.4.0, testes Rust verificaram os temporizadores, a seleção confirmada, os feitiços, a migração do SQLite e a separação de filas. O Chromium exercitou o editor por campeão e os filtros do gráfico. Um teste local com HTTPS simulado conferiu os métodos, destinos e corpos de uma troca de página e uma de feitiços. Os endpoints e permissões da versão real do cliente ainda precisam de confirmação.
 
 Na 0.3.0, testes sintéticos exercitam dados de conta, sequência, promoção, KDA ao vivo, armazenamento e a grade de banimentos. A interface de progresso foi testada no Chromium com dados simulados. A validação das APIs no cliente real continua pendente.
@@ -101,8 +115,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.4.0 release/Nexus_0.4.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.5.0 release/Nexus_0.5.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.4.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.5.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
