@@ -6,6 +6,14 @@ impl Store {
         let db = Connection::open(path)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,data TEXT);CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY, ts TEXT DEFAULT (time('now','localtime')), msg TEXT);")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS ladder(id INTEGER PRIMARY KEY, account TEXT, queue INTEGER, points INTEGER);")?;
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ladder') WHERE name='observed')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            db.execute_batch("ALTER TABLE ladder ADD COLUMN observed INTEGER")?;
+        }
+        db.execute_batch("CREATE INDEX IF NOT EXISTS ladder_account ON ladder(account,queue,id)")?;
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -43,14 +51,26 @@ impl Store {
 impl Store {
     pub fn changes(&self, account: &str, qid: u64, points: i64) -> Result<Vec<i64>> {
         let args = rusqlite::params![account, qid, points];
-        self.0.execute("INSERT INTO ladder(account,queue,points) SELECT ?1,?2,?3 WHERE ?3 IS NOT (SELECT points FROM ladder WHERE account=?1 AND queue=?2 ORDER BY id DESC LIMIT 1)",args)?;
-        self.0.execute("DELETE FROM ladder WHERE account=?1 AND queue=?2 AND id NOT IN (SELECT id FROM ladder WHERE account=?1 AND queue=?2 ORDER BY id DESC LIMIT 11)",rusqlite::params![account,qid])?;
+        self.0.execute("INSERT INTO ladder(account,queue,points,observed) SELECT ?1,?2,?3,unixepoch() WHERE ?3 IS NOT (SELECT points FROM ladder WHERE account=?1 AND queue=?2 ORDER BY id DESC LIMIT 1) OR NOT EXISTS(SELECT 1 FROM ladder WHERE account=?1 AND queue=?2 AND observed>=unixepoch()-86400)",args)?;
+        self.0.execute("DELETE FROM ladder WHERE account=?1 AND queue=?2 AND (observed IS NULL OR observed < unixepoch()-2678400) AND id NOT IN (SELECT id FROM ladder WHERE account=?1 AND queue=?2 ORDER BY id DESC LIMIT 11)",rusqlite::params![account,qid])?;
         let mut stmt = self
             .0
             .prepare("SELECT points FROM ladder WHERE account=?1 AND queue=?2 ORDER BY id DESC")?;
         let values = stmt
             .query_map(rusqlite::params![account, qid], |r| r.get::<_, i64>(0))?
             .collect::<Result<Vec<_>>>()?;
-        Ok(values.windows(2).map(|w| w[0] - w[1]).collect())
+        Ok(values
+            .windows(2)
+            .map(|w| w[0] - w[1])
+            .filter(|d| *d != 0)
+            .take(10)
+            .collect())
+    }
+    pub fn series(&self, account: &str, qid: u64) -> Result<Vec<(i64, i64)>> {
+        let mut stmt=self.0.prepare("SELECT observed,points FROM ladder WHERE account=?1 AND queue=?2 AND observed>=unixepoch()-2678400 ORDER BY id")?;
+        let rows = stmt.query_map(rusqlite::params![account, qid], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        rows.collect()
     }
 }

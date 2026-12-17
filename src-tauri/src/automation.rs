@@ -6,6 +6,8 @@ use std::{
 };
 #[derive(Default)]
 pub struct Engine {
+    pub loadouts: crate::loadout::Tracker,
+    started: Option<(u64, u64, Kind, Instant)>,
     ready: Option<Instant>,
     sent: bool,
     game: u64,
@@ -18,6 +20,21 @@ pub fn local(s: &Value) -> Option<&Value> {
     s["myTeam"].as_array()?.iter().find(|p| p["cellId"] == id)
 }
 impl Engine {
+    pub fn turn_ready(&mut self, c: &Config, game: u64, id: u64, kind: Kind, now: Instant) -> bool {
+        let delay = match kind {
+            Kind::Hover => return true,
+            Kind::Pick => c.pick_delay,
+            Kind::Ban => c.ban_delay,
+        };
+        let since = match self.started {
+            Some((g, a, k, t)) if (g, a, k) == (game, id, kind) => t,
+            _ => {
+                self.started = Some((game, id, kind, now));
+                now
+            }
+        };
+        now.saturating_duration_since(since) >= Duration::from_millis(delay.min(10000))
+    }
     pub fn accept(&mut self, c: &Config, phase: &str, pending: bool, now: Instant) -> bool {
         if phase != "ReadyCheck" {
             self.ready = None;

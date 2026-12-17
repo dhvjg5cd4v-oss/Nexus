@@ -20,6 +20,7 @@ import {
 import "./style.css";
 import { Updates, appVersion } from "./Updates";
 import { Progress, LiveStats, sample, compact, type Stats } from "./Progress";
+import { Loadout, demoPages, type Profile } from "./Loadout";
 import crest from "./crest.svg";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
@@ -44,6 +45,8 @@ const phases: Record<string, string> = {
 const autos = {
   accept: ["Auto Accept", "Aceitar a partida encontrada"],
 
+  auto_runes: ["Auto Runas", "Ativar a página salva no Script"],
+  auto_spells: ["Auto Spells", "Aplicar os feitiços D e F do Script"],
   pre_pick: ["Pré-pick", "Mostrar intenção durante o planejamento"],
   auto_ban: ["Auto Ban", "Banir no seu turno e respeitar intenções aliadas"],
   auto_pick: [
@@ -60,6 +63,11 @@ type Config = {
   auto_pick: boolean;
   bans: Record<string, number[]>;
   delay: number;
+  pick_delay: number;
+  ban_delay: number;
+  auto_runes: boolean;
+  auto_spells: boolean;
+  profiles: Record<string, Profile>;
   folder: string;
   roles: Record<string, number[]>;
 };
@@ -82,6 +90,11 @@ const defaults: Config = {
   bans: {},
   folder: "",
   delay: 0,
+  pick_delay: 0,
+  ban_delay: 0,
+  auto_runes: false,
+  auto_spells: false,
+  profiles: {},
   roles: {},
 };
 const initial = {
@@ -410,23 +423,37 @@ function App() {
                     <Zap size={17} /> Automações{" "}
                   </h3>
                   {controls}
-                  <div className="line">
-                    <span id="delay">Atraso do Auto Accept (ms)</span>
-                    <input
-                      type="number"
-                      aria-labelledby="delay"
-                      min="0"
-                      max="10000"
-                      value={c.delay}
-                      onChange={(e) =>
-                        change({
-                          delay: Math.floor(
-                            Math.max(0, Math.min(10000, +e.target.value)),
-                          ),
-                        })
-                      }
-                    />
-                  </div>
+                  {(["delay", "pick_delay", "ban_delay"] as const).map(
+                    (key, i) => (
+                      <div className="line" key={key}>
+                        <span id={key}>
+                          Atraso do Auto {["Accept", "Pick", "Ban"][i]} (ms)
+                        </span>
+                        <input
+                          type="number"
+                          aria-labelledby={key}
+                          min="0"
+                          max="10000"
+                          step="100"
+                          value={c[key]}
+                          onChange={(e) =>
+                            change({
+                              [key]: Math.floor(
+                                Math.max(
+                                  0,
+                                  Math.min(10000, Number(e.target.value) || 0),
+                                ),
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    ),
+                  )}
+                  <small>
+                    Até 10 segundos a partir do início observado de cada turno.
+                    O pré-pick continua imediato.
+                  </small>
                 </section>
                 {logView(100)}
               </div>
@@ -498,34 +525,54 @@ function App() {
                           disponível.
                         </small>
                         {picks.map((id, i) => (
-                          <div className="line" key={id}>
-                            <span>{i + 1}.</span>
-                            {portrait(champ(id))}
-                            <b>{name(id)}</b>
-                            <div className="tools">
-                              <button
-                                disabled={!i}
-                                title="Subir"
-                                aria-label={`Subir ${name(id)}`}
-                                onClick={() => {
-                                  let a = [...picks];
-                                  a.splice(i, 1);
-                                  a.splice(i - 1, 0, id);
-                                  update(a);
-                                }}
-                              >
-                                <ArrowUp size={16} />
-                              </button>
-                              <button
-                                title="Remover"
-                                aria-label={`Remover ${name(id)}`}
-                                onClick={() =>
-                                  update(picks.filter((x) => x !== id))
-                                }
-                              >
-                                <Trash2 size={16} />
-                              </button>
+                          <div key={id}>
+                            <div className="line">
+                              <span>{i + 1}.</span>
+                              {portrait(champ(id))}
+                              <b>{name(id)}</b>
+                              <div className="tools">
+                                <button
+                                  disabled={!i}
+                                  title="Subir"
+                                  aria-label={`Subir ${name(id)}`}
+                                  onClick={() => {
+                                    let a = [...picks];
+                                    a.splice(i, 1);
+                                    a.splice(i - 1, 0, id);
+                                    update(a);
+                                  }}
+                                >
+                                  <ArrowUp size={16} />
+                                </button>
+                                <button
+                                  title="Remover"
+                                  aria-label={`Remover ${name(id)}`}
+                                  onClick={() =>
+                                    update(picks.filter((x) => x !== id))
+                                  }
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
                             </div>
+                            {mode === "roles" && (
+                              <Loadout
+                                name={name(id)}
+                                role={role}
+                                pages={
+                                  desktop ? (stats?.pages ?? []) : demoPages
+                                }
+                                value={c.profiles[role + "/" + id]}
+                                save={(profile) =>
+                                  change({
+                                    profiles: {
+                                      ...c.profiles,
+                                      [role + "/" + id]: profile,
+                                    },
+                                  })
+                                }
+                              />
+                            )}
                           </div>
                         ))}
                       </div>

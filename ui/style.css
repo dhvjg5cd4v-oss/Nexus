@@ -555,3 +555,54 @@ aside h2 img {
 .compact .tools {
   margin-bottom: 10px;
 }
+.loadout {
+  padding: 4px 0 12px;
+  min-width: 0;
+}
+.loadout summary {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.loadout[open] summary {
+  margin-bottom: 12px;
+}
+.loadout select {
+  width: 100%;
+  padding: 8px;
+  font-size: 13px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.lp h3 {
+  margin: 0 auto 0 0;
+}
+.lp button {
+  font-size: 13px;
+  padding: 7px 12px;
+}
+.lp svg {
+  width: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.chartDates,
+.chartValue {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.chartDates {
+  justify-content: space-between;
+}
+.chartValue {
+  margin: 16px 0 4px;
+}
+.chartValue b {
+  font-size: 22px;
+  color: var(--mint);
+  white-space: nowrap;
+}

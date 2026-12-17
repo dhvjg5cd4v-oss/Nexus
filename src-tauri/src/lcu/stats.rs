@@ -112,7 +112,8 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
             let me = client.get(profile).await.unwrap_or_default();
             let mut data = None;
             if let Some(account) = me["puuid"].as_str().filter(|s| !s.is_empty()) {
-                let (rank, h) = tokio::join!(
+                let (pages, rank, h) = tokio::join!(
+                    client.get(crate::loadout::PAGES),
                     client.get("/lol-ranked/v1/current-ranked-stats"),
                     history(client, account)
                 );
@@ -123,6 +124,7 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                 {
                     data = session.build(&me, &rank.unwrap_or_default(), h.as_deref());
                     if let Some(p) = data.as_mut() {
+                        p.pages = crate::loadout::pages(&pages.unwrap_or_default());
                         let state = shared.lock().unwrap();
                         for (q, (id, _)) in p.queues.iter_mut().zip(QUEUES) {
                             if let Some(total) =
@@ -130,6 +132,7 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                             {
                                 q.changes =
                                     state.db.changes(account, id, total).unwrap_or_default();
+                                q.series = state.db.series(account, id).unwrap_or_default();
                             }
                         }
                     }

@@ -2,6 +2,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState, useEffect } from "react";
 import { Activity, Flame, PanelsTopLeft, Trophy } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { LpChart } from "./LpChart";
+import type { Page } from "./Loadout";
 type Kda = number[] | null;
 type Live = {
   seconds: number;
@@ -25,8 +27,10 @@ type Queue = {
   streak: number;
   ongoing: boolean;
   changes: number[];
+  series: [number, number][];
 };
 export type Stats = {
+  pages: Page[];
   name: string;
   icon: number | null;
   queues: Queue[];
@@ -44,6 +48,12 @@ export function sample(playing: boolean): Stats {
     delta: flex ? -16 : 42,
     wins: flex ? 0 : 3,
     losses: 1,
+    series: (flex ? [0, 12, 4, -16] : [0, 12, 7, 28, 8, 27, 22, 42]).map(
+      (v, i, a) => [
+        Math.floor(Date.now() / 1000) - (a.length - i - 1) * 9000,
+        v,
+      ],
+    ),
     changes: flex ? [-16] : [22, 19, -20, 21],
     history_ok: true,
     streak: flex ? 0 : 4,
@@ -56,6 +66,7 @@ export function sample(playing: boolean): Stats {
   });
   return {
     name: "Nexus#BR1",
+    pages: [],
     icon: 29,
     queues: [queue(false), queue(true)],
     live: playing
@@ -259,6 +270,7 @@ export function Progress({
           </section>
           {!compact && (
             <>
+              <LpChart series={q.series} />
               {!!q.changes.length && (
                 <section>
                   <h3>Variações de LP</h3>

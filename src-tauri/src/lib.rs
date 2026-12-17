@@ -1,5 +1,6 @@
 pub mod automation;
 pub mod lcu;
+pub mod loadout;
 pub mod progress;
 pub mod storage;
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,11 @@ use std::collections::BTreeMap;
 pub struct Config {
     pub accept: bool,
     pub delay: u64,
+    pub auto_runes: bool,
+    pub auto_spells: bool,
+    pub pick_delay: u64,
+    pub ban_delay: u64,
+    pub profiles: BTreeMap<String, loadout::Profile>,
     pub auto_pick: bool,
     pub pre_pick: bool,
     pub auto_ban: bool,

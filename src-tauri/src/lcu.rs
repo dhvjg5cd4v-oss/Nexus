@@ -1,5 +1,6 @@
 use crate::{
     automation::{local, turn, Engine, Kind, ACCEPT},
+    loadout::{self, Slot},
     storage::Store,
     Config, Status,
 };
@@ -152,6 +153,8 @@ impl Client {
         let url = format!("{}{path}", self.url);
         let req = if path == ACCEPT {
             self.http.post(url)
+        } else if path == loadout::CURRENT {
+            self.http.put(url).json(&data)
         } else {
             self.http.patch(url).json(&data)
         };
@@ -328,7 +331,7 @@ async fn run(
             }
             if phase == "ChampSelect" {
                 if let Some((kind, cmd)) = draft(&client, engine, &c, &mut s, allowed).await {
-                    is_ban = kind == Kind::Ban;
+                    is_ban = kind == Some(Kind::Ban);
                     command = Some(cmd);
                 }
                 if s.game.is_some() {
@@ -348,7 +351,11 @@ async fn run(
                     !state.paused && state.config == c && allowed
                 };
                 if valid {
-                    let label = if is_ban {
+                    let label = if path == loadout::CURRENT {
+                        "Auto Runas".into()
+                    } else if path == loadout::SELECTION {
+                        "Auto Spells".into()
+                    } else if is_ban {
                         format!("Auto Ban · campeão #{}", data["championId"])
                     } else {
                         path.clone()
@@ -382,6 +389,7 @@ async fn run(
             }
             let ms = match phase.as_str() {
                 "ReadyCheck" => 250,
+                "ChampSelect" if c.pick_delay > 0 || c.ban_delay > 0 => 400,
                 "ChampSelect" => 1200,
                 "Matchmaking" => 1500,
                 _ if ws.is_none() => 3000,
@@ -418,7 +426,7 @@ async fn draft(
     c: &Config,
     s: &mut Status,
     allowed: bool,
-) -> Option<(Kind, (String, Value))> {
+) -> Option<(Option<Kind>, (String, Value))> {
     let session = client.get(SESSION).await?;
     let me = local(&session)?;
     s.game = session["gameId"].as_u64();
@@ -450,8 +458,16 @@ async fn draft(
                     });
             }
         }
+        if c.auto_runes || c.auto_spells {
+            return prepare(client, engine, c, s, &session)
+                .await
+                .map(|cmd| (None, cmd));
+        }
         return None;
     };
+    if !engine.turn_ready(c, current.0, current.1, current.2, Instant::now()) {
+        return None;
+    }
     let ban = current.2 == Kind::Ban;
     if ban && engine.ban_sent(current.0, current.1) {
         return None;
@@ -489,7 +505,7 @@ async fn draft(
         s.diagnostic.push_str(" • Auto Ban · ");
         s.diagnostic.push_str(reason);
     }
-    command.map(|cmd| (current.2, cmd))
+    command.map(|cmd| (Some(current.2), cmd))
 }
 
 // The LCU ban list is an array of signed int32s. Only positive IDs
@@ -557,4 +573,71 @@ fn scalar_formats() {
     for bad in ["", "null", "0", "{}", "internal error"] {
         assert!(valid_version(bad).is_none())
     }
+}
+
+async fn prepare(
+    client: &Client,
+    engine: &mut Engine,
+    c: &Config,
+    s: &mut Status,
+    session: &Value,
+) -> Option<(String, Value)> {
+    let (game, champion, profile) = loadout::locked(c, session)?;
+    let me = local(session)?;
+    let (path, body) = if let Some(page) = profile
+        .page
+        .as_ref()
+        .filter(|_| c.auto_runes && engine.loadouts.claim(game, champion, Slot::Runes))
+    {
+        let pages = client.get(loadout::PAGES).await.unwrap_or_default();
+        if !loadout::pages(&pages).contains(page) {
+            s.diagnostic
+                .push_str(" • Auto Runas · página ausente ou inválida");
+            return None;
+        }
+        if pages.as_array()?.iter().find(|v| v["id"] == page.id)?["current"] != false {
+            return None;
+        }
+        (loadout::CURRENT, Value::from(page.id))
+    } else if let Some(pair) = profile
+        .spells
+        .filter(|_| c.auto_spells && engine.loadouts.claim(game, champion, Slot::Spells))
+    {
+        let old = loadout::pair(me)?;
+        if pair == old {
+            return None;
+        }
+        let id = match me["summonerId"].as_u64().filter(|n| *n > 0) {
+            Some(id) => id,
+            None => client.get("/lol-summoner/v1/current-summoner").await?["summonerId"]
+                .as_u64()
+                .filter(|n| *n > 0)?,
+        };
+        let inventory = client
+            .get(&format!("/lol-collections/v1/inventories/{id}/spells"))
+            .await
+            .unwrap_or_default();
+        if inventory["summonerId"] != id || !loadout::valid_spells(pair, &s.role, &inventory) {
+            s.diagnostic
+                .push_str(" • Auto Spells · feitiços indisponíveis ou incompatíveis");
+            return None;
+        }
+        (
+            loadout::SELECTION,
+            serde_json::json!({"spell1Id":pair[0],"spell2Id":pair[1]}),
+        )
+    } else {
+        return None;
+    };
+    let fresh = client.get(SESSION).await?;
+    let player = local(&fresh)?;
+    if loadout::locked(c, &fresh)? != (game, champion, profile)
+        || player["assignedPosition"] != me["assignedPosition"]
+        || player["cellId"] != me["cellId"]
+        || player["summonerId"] != me["summonerId"]
+        || (path == loadout::SELECTION && loadout::pair(player) != loadout::pair(me))
+    {
+        return None;
+    }
+    Some((path.to_string(), body))
 }

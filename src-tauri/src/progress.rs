@@ -6,6 +6,7 @@ pub const QUEUES: [(u64, &str); 2] = [(420, "RANKED_SOLO_5x5"), (440, "RANKED_FL
 
 #[derive(Default, Serialize)]
 pub struct Progress {
+    pub pages: Vec<crate::loadout::Page>,
     pub name: String,
     pub icon: Option<u64>,
     pub queues: Vec<Queue>,
@@ -23,6 +24,7 @@ pub struct Queue {
     pub streak: usize,
     pub ongoing: bool,
     pub history_ok: bool,
+    pub series: Vec<(i64, i64)>,
     pub changes: Vec<i64>,
 }
 #[derive(Serialize)]
@@ -194,6 +196,7 @@ impl Session {
                 streak,
                 ongoing,
                 history_ok,
+                series: Vec::new(),
                 changes: vec![],
             });
         }
