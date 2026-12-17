@@ -21,3 +21,5 @@ A versão 0.1.1 separa processo detectado de conexão autenticada, aceita monito
 A entrega inicial cobre núcleo e interface com suporte experimental às etapas 0.2–0.4. O próximo marco é validar o desktop e a LCU em Windows e medir recursos em repouso e partida. Atualize o registro de progresso no README com evidências e limitações.
 
 O workflow manual Publicar Nexus assinado recebe o ID da compilação Windows da main e o conteúdo público do arquivo .exe.sig. Prepare .github/notes/VERSÃO.md antes de executá-lo. O job baixa o artefato original, verifica a assinatura com a chave pública e cria a release na revisão compilada. Nunca passe a chave privada em inputs do GitHub.
+
+Na 0.1.2, lcu/version.rs lê a versão da LCU ou metadados locais. Preserve o bloqueio de escrita sem revisão válida. O Tracker de skins separa solicitação e confirmação posterior, e os dados do jogador são relidos antes do PATCH. Nunca use a preferência salva como prova de posse. A janela de cromas deve permanecer independente do fluxo da galeria e da ampliação de imagem.

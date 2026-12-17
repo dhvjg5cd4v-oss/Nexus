@@ -1,4 +1,4 @@
-# Nexus 0.1.1
+# Nexus 0.1.2
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -28,11 +28,20 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 ## Primeira utilização
 
 1. Inicie com todas as automações desligadas. Abra o LoL. A descoberta busca os caminhos de LeagueClient.exe e LeagueClientUx.exe em execução pelo Windows, o arquivo RiotClientInstalls.json em ProgramData, Arquivos de Programas e pastas padrão nos volumes C a Z. Em instalações personalizadas, informe a pasta absoluta que contém LeagueClient.exe. O lockfile sozinho não confirma conexão.
-2. Confira Diagnósticos. O monitor confirma a conexão pela leitura autenticada da fase via HTTPS. Se falhar o WebSocket, prossegue por consultas periódicas. Sem uma versão válida, o modo é somente leitura e uma nova consulta de versão ocorre após 15 segundos. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
+2. Confira Diagnósticos. O monitor confirma a conexão pela leitura autenticada da fase via HTTPS. Se falhar o WebSocket, prossegue por consultas periódicas. Se a LCU não fornecer uma versão reconhecível, o Nexus consulta o recurso de versão dos executáveis locais do jogo e do cliente pela API do Windows. Sem uma versão válida, o modo é somente leitura e uma nova consulta de versão ocorre após 15 segundos. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
 3. Em Perfis, escolha a rota e adicione campeões. A seta eleva a prioridade. Auto Pick usa a primeira opção elegível no turno ativo. Auto Lock também pode confirmar uma pré-seleção manual. Uma escolha já concluída é ignorada. O cliente pode mudar entre a última consulta e a escrita.
 4. Auto Accept aguarda de 0 a 10.000 ms a partir da observação do ready check. O tempo é aproximado. Há uma tentativa por fase observada, sem repetição após falha ambígua. O controle de duplicação fica em memória e não sobrevive a reinício.
-5. Abra Skins, escolha um campeão e clique em uma imagem para ampliá-la. Expanda as variações para ver os cromas. As imagens vêm dos serviços públicos CommunityDragon e Data Dragon e precisam de internet. Marque favoritos ou uma preferência. Preferir não aplica a skin. Durante a seleção do mesmo campeão, com versão liberada, use Verificar e aplicar. O backend exige propriedade explícita da skin e, para cromas, também do croma. Falta de dados bloqueia a ação. O catálogo não comprova posse. Confira a alteração no cliente. O histórico local registra mudanças de IDs e resultados de chamadas.
+5. Em Skins, escolha um campeão, clique na imagem para ampliar ou use o botão de cromas para abrir a janela de variações. As imagens vêm de CommunityDragon e Data Dragon e precisam de internet. Use **Preferir** para salvar a escolha e veja o procedimento abaixo.
 6. Fechar a janela envia para a bandeja. Use o menu da bandeja para reabrir ou sair. A inicialização com o Windows é opcional.
+
+## Aplicar a preferência durante a seleção
+
+- Revise todas as automações antes de clicar em **Liberar ações para esta versão**. Os controles salvos podem voltar a agir juntos. Se quiser apenas a skin, desligue Auto Accept, Auto Pick e Auto Lock.
+- **Manual.** Após confirmar o campeão, clique em **Aplicar preferida agora** no Dashboard ou **Verificar e aplicar** na galeria. O botão só fica disponível durante a seleção e após a revisão da versão.
+- **Automático.** Em Automações, ligue **Aplicar skin preferida**. A opção começa desligada. O Nexus aguarda o campeão confirmado e a permissão de troca da sessão. Não tenta reaplicar continuamente a preferência, para preservar uma mudança posterior feita pelo jogador.
+- A skin deve pertencer à conta e estar disponível para o campeão. Para cromas, o cliente precisa confirmar a posse da skin base e do croma. Salvar uma preferência não concede posse. Uma falha de verificação bloqueia a troca.
+- A confirmação é lida na seleção da LCU. Por exemplo, a skin padrão do Swain tem ID 50000 e Swain Tirano tem ID 50003. Confira **Skin no cliente** e a mensagem de confirmação antes do carregamento. Se o pedido não for confirmado, use o seletor do próprio LoL.
+- A partida iniciada não aceita trocas pelo Nexus. O Dashboard preserva a última seleção observada quando acompanhou o início da partida. Isso não comprova o que foi renderizado no jogo.
 
 ## Solução de problemas
 
@@ -54,6 +63,8 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 Núcleo Rust testado em Linux com testes unitários e de integração. Build TypeScript/Vite e validação do esquema Tauri concluídos. Navegação, catálogo, escolha de preferência e simulação exercitados em Chromium. A prévia não reproduz respostas da LCU. Os testes Rust exercitam decisões com dados sintéticos.
 
+Na versão 0.1.2, os 13 testes Rust incluem validação de versão, posse, proteção de escolha manual e descarte de pedidos atrasados. Um teste externo com LCU simulada via HTTPS verificou uma única troca manual ou automática de Swain para Swain Tirano e nenhuma escrita sem posse, com seleção alterada ou partida iniciada. A janela de nove cromas de Swain Rosa de Cristal foi testada em Chromium sem alterar a altura da galeria. Esses testes não confirmam o contrato do cliente real.
+
 Na versão 0.1.1, um servidor HTTPS de teste com certificado de laboratório confirmou a leitura da fase com erros 404 na consulta de versão e no WebSocket. A galeria carregou 51 imagens de três campeões no Chromium. A interface do atualizador foi testada com respostas simuladas. Permanecem pendentes a instalação em Windows, a atualização real entre versões assinadas, a validação da cadeia TLS e dos contratos da LCU real, o comportamento em filas especiais, as medições de desempenho e a validação da bandeja e do autostart. A versão é lida na conexão. A revisão manual não comprova compatibilidade. Falhas de formato ou posse podem impedir ações. O histórico é um registro de observações e pode perder mudanças rápidas.
 
 ## Preparar um lançamento
@@ -62,11 +73,11 @@ Na versão 0.1.1, um servidor HTTPS de teste com certificado de laboratório con
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.1.1 release/Nexus_0.1.1_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.1.2 release/Nexus_0.1.2_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.1.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.1.2. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
 
 ## Referências consultadas
 
