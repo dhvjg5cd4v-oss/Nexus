@@ -33,6 +33,29 @@ pub fn selection(list: &Value, champ: u32, id: u32) -> Option<Value> {
     None
 }
 
+/// A temporary license must be reported by the current LCU session, never
+/// inferred from the public catalog, the user's preference or a boost flag.
+pub fn active_rental(list: &Value, champ: u32, id: u32) -> bool {
+    champ != 0
+        && id / 1000 == champ
+        && list.as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["id"] == id
+                    && item["championId"] == champ
+                    && item["disabled"] == false
+                    && item["unlocked"] == true
+                    && item["ownership"]["rental"]["rented"] == true
+            })
+        })
+}
+
+pub fn rental_selection(list: &Value, pickable: &Value, champ: u32, id: u32) -> Option<Value> {
+    if !active_rental(list, champ, id) || !pickable.as_array()?.iter().any(|x| x == id) {
+        return None;
+    }
+    Some(json!({"selectedSkinId":id}))
+}
+
 #[derive(Default)]
 pub struct Tracker {
     game: Option<u64>,

@@ -135,3 +135,27 @@ fn preference_needs_client_confirmation_and_respects_later_choice() {
     t.observe(&s);
     assert_eq!(t.auto(50003), Some(50003));
 }
+
+#[test]
+fn swain_rental_requires_active_grant_and_current_eligibility() {
+    let mut list = json!([{"id":50003,"championId":50,"disabled":false,"unlocked":true,
+        "ownership":{"owned":false,"rental":{"rented":true}}}]);
+    let ids = json!([50000, 50003]);
+    assert_eq!(
+        skins::rental_selection(&list, &ids, 50, 50003),
+        Some(json!({"selectedSkinId":50003}))
+    );
+    assert!(skins::selection(&list, 50, 50003).is_none());
+    assert!(skins::rental_selection(&list, &json!([50000]), 50, 50003).is_none());
+    assert!(skins::rental_selection(&list, &json!(null), 50, 50003).is_none());
+    assert!(skins::rental_selection(&list, &ids, 103, 50003).is_none());
+    for (key, value) in [("disabled", true), ("unlocked", false)] {
+        let mut blocked = list.clone();
+        blocked[0][key] = json!(value);
+        assert!(skins::rental_selection(&blocked, &ids, 50, 50003).is_none())
+    }
+    list[0]["ownership"]["rental"]["rented"] = json!(false);
+    assert!(skins::rental_selection(&list, &ids, 50, 50003).is_none());
+    list[0]["ownership"] = json!({});
+    assert!(skins::rental_selection(&list, &ids, 50, 50003).is_none());
+}

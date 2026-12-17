@@ -55,7 +55,7 @@ const autos = {
   pick: ["Auto Pick", "Pré-selecionar conforme a rota"],
   auto_skin: [
     "Aplicar skin preferida",
-    "Após confirmar o campeão, se a skin for sua",
+    "Para skins da conta ou com aluguel ativo",
   ],
   lock: ["Auto Lock", "Confirmar a seleção, inclusive a manual"],
 };
@@ -286,13 +286,17 @@ function App() {
     c.reviewed === s.version &&
     s.phase === "ChampSelect" &&
     !!s.champion;
+  const [applyError, setApplyError] = useState("");
+  useEffect(() => {
+    setApplyError("");
+  }, [s.phase, s.champion, s.skin, sim, page]);
   async function applySkin(id: number) {
     try {
       await invoke("apply", { champ: s.champion, id });
       openPalette(null);
-      fail("");
+      setApplyError("");
     } catch {
-      fail(
+      setApplyError(
         "Pedido pendente ou seleção indisponível. Confira a fase e a versão do cliente.",
       );
     }
@@ -366,6 +370,11 @@ function App() {
           </span>
         </header>
         {error && <p className="notice">{error}</p>}
+        {canApply && applyError && (
+          <p role="alert" className="notice">
+            {applyError}
+          </p>
+        )}
         {sim && (
           <div className="line notice">
             <FlaskConical size={18} />
@@ -572,7 +581,8 @@ function App() {
                 {c.auto_skin
                   ? "Aplicação automática ativada."
                   : "Ative “Aplicar skin preferida” em Automações ou aplique manualmente."}{" "}
-                Só é possível trocar skins possuídas durante a seleção.
+                O LoL precisa liberar a skin na sua conta ou confirmar um
+                aluguel ativo. O Nexus não compra skins nem consome fragmentos.
                 {s.skin_note && (
                   <strong className="skinFeedback" role="status">
                     {s.skin_note}

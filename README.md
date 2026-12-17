@@ -1,4 +1,6 @@
-# Nexus 0.1.2
+# Nexus 0.1.2 • branch experimental
+
+Experimento sem instalador publicado. Além da posse definitiva, esta branch reconhece [aluguel de skin](https://support-leagueoflegends.riotgames.com/hc/pt-br/articles/207884233) já ativo se a LCU também confirmar que o ID é selecionável nesta partida. Não ativa fragmentos nem faz compras. Testado apenas com dados sintéticos.
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -39,7 +41,7 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 - Revise todas as automações antes de clicar em **Liberar ações para esta versão**. Os controles salvos podem voltar a agir juntos. Se quiser apenas a skin, desligue Auto Accept, Auto Pick e Auto Lock.
 - **Manual.** Após confirmar o campeão, clique em **Aplicar preferida agora** no Dashboard ou **Verificar e aplicar** na galeria. O botão só fica disponível durante a seleção e após a revisão da versão.
 - **Automático.** Em Automações, ligue **Aplicar skin preferida**. A opção começa desligada. O Nexus aguarda o campeão confirmado e a permissão de troca da sessão. Não tenta reaplicar continuamente a preferência, para preservar uma mudança posterior feita pelo jogador.
-- A skin deve pertencer à conta e estar disponível para o campeão. Para cromas, o cliente precisa confirmar a posse da skin base e do croma. Salvar uma preferência não concede posse. Uma falha de verificação bloqueia a troca.
+- A skin deve pertencer à conta ou ter aluguel confirmado e estar disponível para o campeão. Para cromas, o cliente precisa confirmar a posse da skin base e do croma. Salvar uma preferência não concede posse. Uma falha de verificação bloqueia a troca.
 - A confirmação é lida na seleção da LCU. Por exemplo, a skin padrão do Swain tem ID 50000 e Swain Tirano tem ID 50003. Confira **Skin no cliente** e a mensagem de confirmação antes do carregamento. Se o pedido não for confirmado, use o seletor do próprio LoL.
 - A partida iniciada não aceita trocas pelo Nexus. O Dashboard preserva a última seleção observada quando acompanhou o início da partida. Isso não comprova o que foi renderizado no jogo.
 
@@ -56,7 +58,7 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 - src-tauri/src/desktop.rs integra janela, bandeja, comandos e autostart. lib.rs tipa configurações e estado.
 - lcu.rs executa um monitor Tokio. Eventos WebSocket relevantes disparam novas consultas HTTP. A reconciliação periódica varia de 250 ms no ready check a 15 s em repouso. Nova tentativa após 4 s sem conexão. Não há inspeção de memória do jogo.
 - automation.rs decide aceitar, pré-selecionar ou confirmar. skins.rs valida a seleção isoladamente. storage.rs mantém configurações e até 300 eventos no nexus.db da pasta local do aplicativo. Diagnósticos exibe os últimos 100. O banco não é criptografado e não armazena senha da LCU.
-- REST local usa GET em /lol-patch/v1/game-version, /lol-gameflow/v1/gameflow-phase, /lol-matchmaking/v1/ready-check e em /lol-champ-select/v1/{session,pickable-champion-ids,skin-carousel-skins}. Escritas usam POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/{actions/{id},my-selection}.
+- REST local usa GET em /lol-patch/v1/game-version, /lol-gameflow/v1/gameflow-phase, /lol-matchmaking/v1/ready-check e em /lol-champ-select/v1/{session,pickable-champion-ids,skin-carousel-skins,pickable-skin-ids}. Escritas usam POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/{actions/{id},my-selection}.
 - As credenciais ficam no Rust e são usadas em loopback com a [CA pública da Riot](https://static.developer.riotgames.com/docs/lol/riotgames.pem). Não desative TLS se falhar. O catálogo consulta Data Dragon para versões, nomes e retratos, e CommunityDragon, fonte comunitária, para metadados de skins e cromas em pt_BR. Requisições públicas revelam IP e recurso solicitado aos provedores. Não há telemetria, assets do jogo empacotados, alteração de arquivos, plugins de cliente ou integração com Vanguard.
 
 ## Estado da validação

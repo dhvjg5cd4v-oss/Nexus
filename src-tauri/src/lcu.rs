@@ -415,6 +415,7 @@ async fn run(
 }
 
 const MY_SELECTION: &str = "/lol-champ-select/v1/session/my-selection";
+const PICKABLE_SKINS: &str = "/lol-champ-select/v1/pickable-skin-ids";
 const CAROUSEL: &str = "/lol-champ-select/v1/skin-carousel-skins";
 fn locked(session: &Value, player: &Value) -> bool {
     session["timer"]["phase"] == "FINALIZATION"
@@ -493,10 +494,22 @@ async fn draft(
             tracker.wait("Aguardando o catálogo do campeão no cliente.");
             return None;
         }
-        let Some(body) = skins::selection(&list, s.champion, id) else {
-            tracker.stop(&format!(
-                "Skin #{id} indisponível ou sem posse confirmada pelo cliente."
-            ));
+        let body = if let Some(owned) = skins::selection(&list, s.champion, id) {
+            owned
+        } else if skins::active_rental(&list, s.champion, id) {
+            let Some(pickable) = client.get(PICKABLE_SKINS).await else {
+                tracker.wait("Não foi possível conferir a disponibilidade do aluguel no LoL.");
+                return None;
+            };
+            let Some(rented) = skins::rental_selection(&list, &pickable, s.champion, id) else {
+                tracker.stop(&format!(
+                    "O LoL não liberou a skin alugada #{id} nesta seleção."
+                ));
+                return None;
+            };
+            rented
+        } else {
+            tracker.stop(&format!("Skin #{id} sem acesso confirmado no LoL. A preferência continua salva e nenhuma troca foi enviada."));
             return None;
         };
         // A trade, a manual skin change or the end of selection can occur
