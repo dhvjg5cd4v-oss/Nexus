@@ -6,7 +6,7 @@ Companion independente para League of Legends no Windows 11 x64. Versão de dese
 
 ## Instalar e atualizar
 
-Baixe o instalador x64 nos [lançamentos oficiais deste repositório](https://github.com/dhvjg5cd4v-oss/Nexus/releases/latest). Para migrar da versão 0.1.0, saia do Nexus pelo menu da bandeja antes de executar o novo instalador. O identificador do aplicativo e o banco SQLite foram mantidos. Confira os controles salvos antes de liberar ações.
+Baixe o instalador x64 nos [lançamentos oficiais deste repositório](https://github.com/dhvjg5cd4v-oss/Nexus/releases/latest). A chave de atualização mudou na versão 0.2.0. Para migrar de qualquer versão 0.1.x, faça a instalação manual. Saia do Nexus pelo menu da bandeja antes de executar o novo instalador. O identificador do aplicativo e o banco SQLite foram mantidos. Confira os controles salvos antes de liberar ações.
 
 A partir da 0.1.1, em **Configurações → Verificar atualizações**, o aplicativo consulta o manifesto público latest.json no GitHub. Se houver versão mais nova, confirme a instalação para baixar, validar e reiniciar. O aplicativo bloqueia o início da instalação durante fila ou partida detectada. A assinatura do atualizador Tauri valida o pacote e a versão. O instalador não possui assinatura Authenticode e o Windows pode mostrar um alerta. Não há consulta automática em segundo plano.
 
