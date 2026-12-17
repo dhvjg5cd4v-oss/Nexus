@@ -58,7 +58,15 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 Na migração para automações, o build TypeScript/Vite e os testes Rust passaram em Linux. Em Chromium, com catálogo sintético, foram verificados os quatro controles e a separação de listas por rota. As sessões de teste são sintéticas. Permanecem pendentes a instalação, bandeja e inicialização no Windows, a atualização assinada e a validação autorizada da LCU real, incluindo os campos de intenção, fases e disponibilidade. Não use partidas públicas para testes.
 
-## Preparar um lançamento
+## Publicar pelo GitHub Actions
+
+O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/tauri.conf.json` corresponda à chave privada do segredo de repositório `NEXUS_SIGNING_KEY`. Use uma chave dedicada ao atualizador Tauri, gerada sem senha para este fluxo. Guarde um backup privado protegido fora do GitHub. Restrinja a edição de workflows a mantenedores de confiança.
+
+1. Atualize as versões em Cargo.toml, Cargo.lock e tauri.conf.json e escreva as notas em `.github/notes/VERSÃO.md`. Envie as alterações à main.
+2. Em **Actions → Compilar e publicar Nexus → Run workflow**, selecione a main. O acionamento é manual. Testes, compilação Windows, assinatura do EXE, validação do manifesto e publicação são automáticos.
+3. Confira no lançamento o EXE, a assinatura, latest.json e SHA256SUMS.txt. A assinatura do atualizador não substitui o Authenticode. Uma troca de chave exige instalação manual pelos usuários da chave antiga.
+
+## Publicação alternativa com assinatura local
 
 1. Atualize as versões em src-tauri/Cargo.toml e tauri.conf.json e sincronize o Cargo.lock. Teste, envie o commit e gere o instalador pelo workflow Windows nesse commit.
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
