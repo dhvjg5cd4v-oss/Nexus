@@ -1,6 +1,5 @@
 use crate::{
-    automation::{local, Engine, ACCEPT},
-    skins,
+    automation::{local, turn, Engine, Kind, ACCEPT},
     storage::Store,
     Config, Status,
 };
@@ -22,7 +21,6 @@ pub struct State {
     pub db: Store,
     pub config: Config,
     pub status: Status,
-    pub apply: Option<(u64, u32, u32)>,
 }
 pub type Shared = Arc<Mutex<State>>;
 mod discovery;
@@ -157,26 +155,14 @@ impl Client {
 fn publish(shared: &Shared, s: Status) {
     let mut state = shared.lock().unwrap();
     let old = &state.status;
-    if old.phase != s.phase
-        || old.diagnostic != s.diagnostic
-        || old.champion != s.champion
-        || old.skin_note != s.skin_note
-        || old.skin != s.skin
-    {
-        let msg = format!(
-            "{} {} · campeão {} · skin {}",
-            s.diagnostic, s.phase, s.champion, s.skin
-        );
+    if old.phase != s.phase || old.diagnostic != s.diagnostic || old.champion != s.champion {
+        let msg = format!("{} {} · campeão {}", s.diagnostic, s.phase, s.champion);
         let _ = state.db.log(&msg);
-        if old.skin_note != s.skin_note && !s.skin_note.is_empty() {
-            let _ = state.db.log(&s.skin_note);
-        }
     }
     state.status = s;
 }
 pub async fn monitor(shared: Shared) {
     let mut engine = Engine::default();
-    let mut tracker = skins::Tracker::default();
     loop {
         if shared.lock().unwrap().paused {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -194,7 +180,7 @@ pub async fn monitor(shared: Shared) {
             Some(p) => match std::fs::read_to_string(p.join("lockfile")) {
                 Ok(raw) => {
                     s.detected = true;
-                    run(&shared, &raw, &mut engine, &dir, &p, &mut tracker)
+                    run(&shared, &raw, &mut engine, &dir, &p)
                         .await
                         .err()
                         .unwrap_or_else(|| "Atualizando conexão".into())
@@ -208,7 +194,6 @@ pub async fn monitor(shared: Shared) {
                 Err(_) => "Sem acesso ao arquivo de conexão. Confira as permissões da pasta".into(),
             },
         };
-        shared.lock().unwrap().apply = None;
         publish(&shared, s);
         tokio::time::sleep(Duration::from_secs(4)).await
     }
@@ -246,7 +231,6 @@ async fn run(
     engine: &mut Engine,
     dir: &str,
     installation: &std::path::Path,
-    tracker: &mut skins::Tracker,
 ) -> Result<()> {
     let (port, key) = parse(raw).ok_or("Arquivo de conexão vazio ou incompatível")?;
     let mut auth: reqwest::header::HeaderValue =
@@ -326,23 +310,18 @@ async fn run(
         if allowed && engine.accept(&c, &phase, pending, Instant::now()) {
             command = Some((ACCEPT.into(), Value::Null))
         }
-        let apply = shared.lock().unwrap().apply.take();
         if phase == "ChampSelect" {
-            command = draft(&client, engine, &c, &mut s, allowed, apply, tracker).await;
+            command = draft(&client, engine, &c, &mut s, allowed).await;
             if s.game.is_some() {
-                last_pick = Some((s.champion, s.skin, s.role.clone()));
+                last_pick = Some((s.champion, s.role.clone()));
             }
         } else if matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect") {
-            if let Some((champ, skin, role)) = &last_pick {
+            if let Some((champ, role)) = &last_pick {
                 s.champion = *champ;
-                s.skin = *skin;
                 s.role = role.clone();
-                s.skin_note =
-                    "Última seleção observada antes da partida. Trocas encerradas.".into();
             }
         } else {
             last_pick = None;
-            *tracker = skins::Tracker::default();
         }
         if let Some((path, data)) = command {
             let valid = {
@@ -350,26 +329,13 @@ async fn run(
                 !state.paused && state.config == c && allowed
             };
             if valid {
-                let target = data["selectedSkinId"].as_u64();
                 let result = client.write(&path, data).await;
-                if let Some(id) = target {
-                    match result {
-                        Ok(()) => tracker.sent(id as u32),
-                        Err(e) => {
-                            tracker.stop(&format!("Troca da skin #{id} não confirmada • {e}"))
-                        }
-                    }
-                } else {
-                    let _ = shared.lock().unwrap().db.log(&format!(
-                        "{} · {}",
-                        path,
-                        result.err().unwrap_or_else(|| "aceito".into())
-                    ));
-                }
+                let _ = shared.lock().unwrap().db.log(&format!(
+                    "{} · {}",
+                    path,
+                    result.err().unwrap_or_else(|| "aceito".into())
+                ));
             }
-        }
-        if phase == "ChampSelect" {
-            s.skin_note = tracker.note.clone();
         }
         publish(shared, s);
         if ws.is_none()
@@ -414,116 +380,33 @@ async fn run(
     }
 }
 
-const MY_SELECTION: &str = "/lol-champ-select/v1/session/my-selection";
-const CAROUSEL: &str = "/lol-champ-select/v1/skin-carousel-skins";
-fn locked(session: &Value, player: &Value) -> bool {
-    session["timer"]["phase"] == "FINALIZATION"
-        || session["actions"].as_array().is_some_and(|rounds| {
-            rounds
-                .iter()
-                .filter_map(Value::as_array)
-                .flatten()
-                .any(|a| {
-                    a["actorCellId"] == player["cellId"]
-                        && a["type"] == "pick"
-                        && a["completed"] == true
-                })
-        })
-}
-
-fn still_current(session: &Value, s: &Status) -> bool {
-    s.game.is_some()
-        && session["gameId"].as_u64() == s.game
-        && session["allowSkinSelection"] == true
-        && local(session).is_some_and(|p| {
-            p["championId"] == s.champion && p["selectedSkinId"] == s.skin && locked(session, p)
-        })
-}
-
 async fn draft(
     client: &Client,
     engine: &mut Engine,
     c: &Config,
     s: &mut Status,
     allowed: bool,
-    apply: Option<(u64, u32, u32)>,
-    tracker: &mut skins::Tracker,
 ) -> Option<(String, Value)> {
     let session = client.get(SESSION).await?;
     let me = local(&session)?;
     s.game = session["gameId"].as_u64();
     s.role = me["assignedPosition"].as_str().unwrap_or_default().into();
     s.champion = u32::try_from(me["championId"].as_u64()?).ok()?;
-    s.skin = me["selectedSkinId"]
-        .as_u64()
-        .and_then(|id| u32::try_from(id).ok())
-        .unwrap_or_default();
-    tracker.observe(s);
+
     if !allowed {
         return None;
     }
-    if s.champion != 0 && locked(&session, me) {
-        let id = if let Some((game, champ, id)) = apply {
-            if Some(game) != s.game || champ != s.champion {
-                tracker.stop("O campeão ou a partida mudou. Pedido cancelado.");
-                return None;
-            }
-            id
-        } else if c.auto_skin {
-            tracker.auto(*c.preferred.get(&s.champion)?)?
-        } else {
-            return None;
-        };
-        if id == s.skin {
-            tracker.stop("Skin já selecionada no cliente");
-            return None;
-        }
-        if session["allowSkinSelection"] != true || s.skin == 0 {
-            tracker.wait("O cliente ainda não liberou a troca de skin.");
-            return None;
-        }
-        let Some(list) = client.get(CAROUSEL).await else {
-            tracker.wait("O cliente não retornou a lista de skins. Tente novamente.");
-            return None;
-        };
-        if !list
-            .as_array()
-            .is_some_and(|skins| skins.iter().any(|x| x["championId"] == s.champion))
-        {
-            tracker.wait("Aguardando o catálogo do campeão no cliente.");
-            return None;
-        }
-        let Some(body) = skins::selection(&list, s.champion, id) else {
-            tracker.stop(&format!(
-                "Skin #{id} indisponível ou sem posse confirmada pelo cliente."
-            ));
-            return None;
-        };
-        // A trade, a manual skin change or the end of selection can occur
-        // while waiting for inventory. Reject a stale selection.
-        if !client
-            .get(SESSION)
-            .await
-            .is_some_and(|v| still_current(&v, s))
-            || client.phase().await.as_deref() != Ok("ChampSelect")
-        {
-            tracker.stop("A seleção mudou ou terminou. Pedido cancelado.");
-            return None;
-        }
-        return Some((MY_SELECTION.into(), body));
+    let current = turn(c, &session)?;
+    let path = match current.2 {
+        Kind::Ban => "/lol-champ-select/v1/bannable-champion-ids",
+        _ => "/lol-champ-select/v1/pickable-champion-ids",
+    };
+    let ids: Vec<u32> = serde_json::from_value(client.get(path).await?).ok()?;
+    let fresh = client.get(SESSION).await?;
+    if turn(c, &fresh)? != current || local(&fresh)?["assignedPosition"] != me["assignedPosition"] {
+        return None;
     }
-    if apply.is_some() {
-        tracker.wait("Confirme o campeão no LoL antes de aplicar a skin.")
-    }
-    if c.pick || c.lock {
-        let ids = client
-            .get("/lol-champ-select/v1/pickable-champion-ids")
-            .await?;
-        let ids: Vec<u32> = serde_json::from_value(ids).ok()?;
-        let fresh = client.get(SESSION).await?;
-        return engine.draft(c, &fresh, &ids);
-    }
-    None
+    engine.draft(c, &fresh, &ids)
 }
 #[test]
 fn lock_formats() {
@@ -545,24 +428,4 @@ fn scalar_formats() {
     for bad in ["", "null", "0", "{}", "internal error"] {
         assert!(valid_version(bad).is_none())
     }
-}
-#[test]
-fn late_skin_requests_are_discarded() {
-    let s = Status {
-        game: Some(90),
-        champion: 50,
-        skin: 50000,
-        ..Default::default()
-    };
-    let mut v = serde_json::json!({"gameId":90,"allowSkinSelection":true,"localPlayerCellId":2,"myTeam":[{"cellId":2,"championId":50,"selectedSkinId":50000}],"actions":[[{"type":"pick","actorCellId":2,"completed":false}]]});
-    assert!(!still_current(&v, &s));
-    v["actions"][0][0]["completed"] = true.into();
-    assert!(still_current(&v, &s));
-    for (key, value) in [("gameId", 91.into()), ("allowSkinSelection", false.into())] {
-        let mut changed = v.clone();
-        changed[key] = value;
-        assert!(!still_current(&changed, &s));
-    }
-    v["myTeam"][0]["selectedSkinId"] = 50012.into();
-    assert!(!still_current(&v, &s));
 }

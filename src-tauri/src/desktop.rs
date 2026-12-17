@@ -24,26 +24,9 @@ fn save(state: tauri::State<Shared>, config: Config) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-fn apply(state: tauri::State<Shared>, champ: u32, id: u32) -> Result<(), String> {
-    let mut app = state.lock().unwrap();
-    if app.paused
-        || app.apply.is_some()
-        || app.status.version.is_empty()
-        || app.config.reviewed != app.status.version
-        || app.status.phase != "ChampSelect"
-        || app.status.champion != champ
-    {
-        return Err("Seleção indisponível".into());
-    }
-    let game = app.status.game.ok_or("Partida não identificada")?;
-    app.apply = Some((game, champ, id));
-    Ok(())
-}
-#[tauri::command]
 fn pause(state: tauri::State<Shared>, value: bool) {
     let mut app = state.lock().unwrap();
     app.paused = value;
-    app.apply = None;
 }
 pub fn start() {
     tauri::Builder::default()
@@ -59,7 +42,6 @@ pub fn start() {
                 config,
                 db,
                 status: Default::default(),
-                apply: None,
             }));
             app.manage(shared.clone());
             tauri::async_runtime::spawn(monitor(shared));
@@ -91,7 +73,7 @@ pub fn start() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, save, apply, pause])
+        .invoke_handler(tauri::generate_handler![snapshot, save, pause])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar Nexus")
 }
