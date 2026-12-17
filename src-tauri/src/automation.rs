@@ -35,6 +35,9 @@ impl Engine {
         }
         false
     }
+    pub fn ban_sent(&self, game: u64, id: u64) -> bool {
+        self.game == game && self.actions.contains(&(id, Kind::Ban))
+    }
     pub fn draft(&mut self, c: &Config, s: &Value, available: &[u32]) -> Option<(String, Value)> {
         let (game, id, kind, selected) = turn(c, s)?;
         if self.game != game {
@@ -104,7 +107,7 @@ pub fn turn(c: &Config, s: &Value) -> Option<(u64, u64, Kind, u32)> {
             let kind = match (phase, a["type"].as_str()?, a["isInProgress"].as_bool()?) {
                 ("PLANNING", "pick", _) if c.pre_pick => Kind::Hover,
                 ("BAN_PICK", "pick", true) if c.auto_pick => Kind::Pick,
-                ("BAN_PICK", "ban", true) if c.auto_ban => Kind::Ban,
+                ("BAN_PICK" | "BAN" | "BANNING", "ban", true) if c.auto_ban => Kind::Ban,
                 _ => continue,
             };
             let selected = champ_id(&a["championId"])?;

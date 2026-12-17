@@ -1,4 +1,4 @@
-# Nexus 0.2.1
+# Nexus 0.2.2
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -52,9 +52,12 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riotgames.com/docs/lol/riotgames.pem) e eventos WebSocket quando disponíveis. As credenciais ficam no Rust. O catálogo consulta Data Dragon para versões, nomes e retratos. A pasta local do aplicativo contém nexus.db com configurações e até 300 eventos.
 
 - GET em /lol-patch/v1/game-version, /lol-gameflow/v1/gameflow-phase, /lol-matchmaking/v1/ready-check e /lol-champ-select/v1/{session,pickable-champion-ids,bannable-champion-ids}.
+- Se a lista principal de banimentos estiver vazia ou retornar HTTP 404, o monitor consulta /lol-lobby-team-builder/champ-select/v1/bannable-champion-ids. Só IDs positivos são elegíveis. Consulte os eventos de Auto Ban no Dashboard para identificar bloqueios ou recusas.
 - POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/actions/{id}.
 
 ## Estado da validação
+
+Na 0.2.2, testes sintéticos cobrem listas com IDs negativos e a sequência de pré-pick, banimento e escolha. A correção do Auto Ban ainda precisa de confirmação no cliente real.
 
 A interface Script foi testada em Chromium com o catálogo real do Data Dragon. A verificação cobriu as cinco rotas, listas independentes, busca, reordenação e remoção. O mapa é uma ilustração esquemática própria. O emblema em ui/crest.svg também serve de fonte para o ícone do Windows.
 
@@ -74,8 +77,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.2.1 release/Nexus_0.2.1_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.2.2 release/Nexus_0.2.2_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.2.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.2.2. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

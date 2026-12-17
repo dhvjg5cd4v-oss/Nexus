@@ -113,6 +113,11 @@ impl Client {
         })
     }
     async fn read(&self, path: &str) -> Result<String> {
+        self.read_optional(path)
+            .await?
+            .ok_or_else(|| "LCU respondeu HTTP 404".into())
+    }
+    async fn read_optional(&self, path: &str) -> Result<Option<String>> {
         let response = self
             .http
             .get(format!("{}{path}", self.url))
@@ -120,6 +125,9 @@ impl Client {
             .await
             .map_err(transport_error)?;
         let status = response.status();
+        if status.as_u16() == 404 {
+            return Ok(None);
+        }
         if !status.is_success() {
             return Err(match status.as_u16() {
                 401 | 403 => format!("Autenticação local recusada (HTTP {status})"),
@@ -129,6 +137,7 @@ impl Client {
         response
             .text()
             .await
+            .map(Some)
             .map_err(|_| "Resposta local incompleta".into())
     }
     async fn phase(&self) -> Result<String> {
@@ -307,11 +316,15 @@ async fn run(
                 .await
                 .is_some_and(|v| v["playerResponse"] == "None" && v["state"] == "InProgress");
         let mut command = None;
+        let mut is_ban = false;
         if allowed && engine.accept(&c, &phase, pending, Instant::now()) {
             command = Some((ACCEPT.into(), Value::Null))
         }
         if phase == "ChampSelect" {
-            command = draft(&client, engine, &c, &mut s, allowed).await;
+            if let Some((kind, cmd)) = draft(&client, engine, &c, &mut s, allowed).await {
+                is_ban = kind == Kind::Ban;
+                command = Some(cmd);
+            }
             if s.game.is_some() {
                 last_pick = Some((s.champion, s.role.clone()));
             }
@@ -329,10 +342,15 @@ async fn run(
                 !state.paused && state.config == c && allowed
             };
             if valid {
+                let label = if is_ban {
+                    format!("Auto Ban · campeão #{}", data["championId"])
+                } else {
+                    path.clone()
+                };
                 let result = client.write(&path, data).await;
                 let _ = shared.lock().unwrap().db.log(&format!(
                     "{} · {}",
-                    path,
+                    label,
                     result.err().unwrap_or_else(|| "aceito".into())
                 ));
             }
@@ -386,7 +404,7 @@ async fn draft(
     c: &Config,
     s: &mut Status,
     allowed: bool,
-) -> Option<(String, Value)> {
+) -> Option<(Kind, (String, Value))> {
     let session = client.get(SESSION).await?;
     let me = local(&session)?;
     s.game = session["gameId"].as_u64();
@@ -396,17 +414,99 @@ async fn draft(
     if !allowed {
         return None;
     }
-    let current = turn(c, &session)?;
-    let path = match current.2 {
-        Kind::Ban => "/lol-champ-select/v1/bannable-champion-ids",
-        _ => "/lol-champ-select/v1/pickable-champion-ids",
+    let Some(current) = turn(c, &session) else {
+        if c.auto_ban
+            && session["actions"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                .any(|a| {
+                    a["actorCellId"] == me["cellId"]
+                        && a["type"] == "ban"
+                        && a["completed"] == false
+                        && a["isInProgress"] == true
+                })
+        {
+            s.diagnostic
+                .push_str(" • Auto Ban · seleção já iniciada ou fase incompatível");
+        }
+        return None;
     };
-    let ids: Vec<u32> = serde_json::from_value(client.get(path).await?).ok()?;
+    let ban = current.2 == Kind::Ban;
+    if ban && engine.ban_sent(current.0, current.1) {
+        return None;
+    }
+    let ids = if ban {
+        match ban_ids(client).await {
+            Ok(ids) => ids,
+            Err(reason) => {
+                s.diagnostic.push_str(&format!(" • Auto Ban · {reason}"));
+                return None;
+            }
+        }
+    } else {
+        serde_json::from_value::<Vec<u32>>(
+            client
+                .get("/lol-champ-select/v1/pickable-champion-ids")
+                .await?,
+        )
+        .ok()?
+    };
     let fresh = client.get(SESSION).await?;
     if turn(c, &fresh)? != current || local(&fresh)?["assignedPosition"] != me["assignedPosition"] {
         return None;
     }
-    engine.draft(c, &fresh, &ids)
+    let command = engine.draft(c, &fresh, &ids);
+    if ban && command.is_none() {
+        let reason = match c.bans.get(&s.role) {
+            None => "rota sem lista de banimentos",
+            Some(list) if list.is_empty() => "lista de banimentos vazia",
+            Some(list) if !list.iter().any(|x| ids.contains(x)) => {
+                "nenhum campeão da lista disponível"
+            }
+            _ => "escolha protegida ou dados da equipe incompletos",
+        };
+        s.diagnostic.push_str(" • Auto Ban · ");
+        s.diagnostic.push_str(reason);
+    }
+    command.map(|cmd| (current.2, cmd))
+}
+
+// The LCU ban list is an array of signed int32s. Only positive IDs
+// represent champions. Reject malformed payloads instead of guessing.
+fn parse_bans(body: &str) -> Result<Vec<u32>> {
+    let raw: Vec<i32> =
+        serde_json::from_str(body).map_err(|_| "formato de lista inválido".to_string())?;
+    Ok(raw
+        .into_iter()
+        .filter(|&id| id > 0)
+        .map(|id| id as u32)
+        .collect())
+}
+
+async fn ban_ids(client: &Client) -> Result<Vec<u32>> {
+    const PRIMARY: &str = "/lol-champ-select/v1/bannable-champion-ids";
+    const ALTERNATE: &str = "/lol-lobby-team-builder/champ-select/v1/bannable-champion-ids";
+    if let Some(body) = client.read_optional(PRIMARY).await? {
+        let ids = parse_bans(&body)?;
+        if !ids.is_empty() {
+            return Ok(ids);
+        }
+    }
+    let ids = parse_bans(&client.read(ALTERNATE).await?)?;
+    if ids.is_empty() {
+        return Err("cliente sem opções de banimento".into());
+    }
+    Ok(ids)
+}
+
+#[test]
+fn signed_ban_ids() {
+    assert_eq!(parse_bans("[-1,0,103,22]").unwrap(), vec![103, 22]);
+    assert!(parse_bans("[-1,0]").unwrap().is_empty());
+    assert!(parse_bans("[22,null]").is_err());
+    assert!(parse_bans("{}").is_err());
 }
 #[test]
 fn lock_formats() {

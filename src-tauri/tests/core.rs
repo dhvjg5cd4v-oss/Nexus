@@ -142,3 +142,46 @@ fn only_confirm_own_hover() {
     s["actions"][0][0]["championId"] = json!(103);
     assert!(engine.draft(&c, &s, &[103]).is_some());
 }
+
+#[test]
+fn ban_between_hover_and_pick() {
+    let (c, mut s) = fixture();
+    let mut engine = Engine::default();
+    s["timer"]["phase"] = json!("PLANNING");
+    s["actions"][0][0]["isInProgress"] = json!(false);
+    assert!(engine.draft(&c, &s, &[103]).is_some());
+    s["myTeam"][0]["championPickIntent"] = json!(103);
+    s["timer"]["phase"] = json!("BAN_PICK");
+    s["actions"].as_array_mut().unwrap().insert(0,json!([
+        {"type":"ban","id":2,"actorCellId":3,"isInProgress":true,"completed":false,"championId":0},
+        {"type":"ban","id":3,"actorCellId":2,"isInProgress":true,"completed":false,"championId":0}
+    ]));
+    let (path, data) = engine.draft(&c, &s, &[22, 50]).unwrap();
+    assert_eq!(path, "/lol-champ-select/v1/session/actions/3");
+    assert_eq!(data, json!({"championId":50,"completed":true}));
+    assert!(engine.ban_sent(4, 3));
+    assert!(engine.draft(&c, &s, &[50]).is_none());
+    s["actions"][0][1]["completed"] = json!(true);
+    s["actions"][1][0]["isInProgress"] = json!(true);
+    assert_eq!(
+        engine.draft(&c, &s, &[103]).unwrap().1,
+        json!({"championId":103,"completed":true})
+    );
+}
+
+#[test]
+fn separate_ban_phase_respects_manual_actions_and_turn() {
+    let (c, mut s) = fixture();
+    s["actions"][0][0]["type"] = json!("ban");
+    for phase in ["BAN", "BANNING"] {
+        s["timer"]["phase"] = json!(phase);
+        let mut engine = Engine::default();
+        s["actions"][0][0]["isInProgress"] = json!(false);
+        assert!(engine.draft(&c, &s, &[50]).is_none());
+        s["actions"][0][0]["isInProgress"] = json!(true);
+        s["actions"][0][0]["championId"] = json!(11);
+        assert!(engine.draft(&c, &s, &[50]).is_none());
+        s["actions"][0][0]["championId"] = json!(0);
+        assert!(engine.draft(&c, &s, &[50]).is_some());
+    }
+}
