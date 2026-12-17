@@ -1,8 +1,14 @@
-# Nexus 0.1.0
+# Nexus 0.1.1
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
 **Risco de penalidade.** A [LCU](https://developer.riotgames.com/docs/lol#league-client-api) não tem suporte oficial nem garantia de estabilidade. A Riot pede o registro do produto e a descrição dos endpoints utilizados. Reveja as [políticas](https://developer.riotgames.com/policies/general) e obtenha a autorização pertinente antes de usar ou distribuir. Aceitar partidas e tomar ações na seleção podem violar regras mesmo quando a chamada funciona. O bloqueio por versão é uma proteção operacional e não constitui autorização.
+
+## Instalar e atualizar
+
+Baixe o instalador x64 nos [lançamentos oficiais deste repositório](https://github.com/dhvjg5cd4v-oss/Nexus/releases/latest). Para migrar da versão 0.1.0, saia do Nexus pelo menu da bandeja antes de executar o novo instalador. O identificador do aplicativo e o banco SQLite foram mantidos. Confira os controles salvos antes de liberar ações.
+
+A partir da 0.1.1, em **Configurações → Verificar atualizações**, o aplicativo consulta o manifesto público latest.json no GitHub. Se houver versão mais nova, confirme a instalação para baixar, validar e reiniciar. O aplicativo bloqueia o início da instalação durante fila ou partida detectada. A assinatura do atualizador Tauri valida o pacote e a versão. O instalador não possui assinatura Authenticode e o Windows pode mostrar um alerta. Não há consulta automática em segundo plano.
 
 ## Executar
 
@@ -17,16 +23,23 @@ npm run tauri dev
 
 Para explorar sem cliente, rode apenas `npm ci` e `npm run dev` e abra o endereço local exibido. A prévia web usa fases manuais e Ahri como exemplo. Não envia ações nem persiste configurações. Requer internet para o catálogo. No desktop use Configurações → Simulação. Esse modo suspende novos comandos, mas preserva alterações de configuração no SQLite. Requisições já enviadas não podem ser canceladas. Encerre a simulação para retomar o monitor.
 
-Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles nsis`. Procure o EXE em `src-tauri/target/release/bundle/nsis/`. Há um workflow manual em .github/workflows/windows.yml. O pacote não inclui binário assinado, certificado de assinatura nem instalador pré-compilado.
+Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles nsis`. Procure o EXE em `src-tauri/target/release/bundle/nsis/`. Há um workflow manual em .github/workflows/windows.yml. O código-fonte não inclui chave privada nem instalador pré-compilado.
 
 ## Primeira utilização
 
-1. Inicie com todas as automações desligadas. Abra o LoL. A descoberta consulta RiotClientInstalls.json em ProgramData e pastas padrão nos volumes C a Z. Em instalações personalizadas, informe a pasta absoluta que contém LeagueClient.exe. O lockfile sozinho não confirma conexão.
-2. Confira Diagnósticos. O monitor exige autenticação, TLS válido, versão, sessão WebSocket e leitura da fase. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
+1. Inicie com todas as automações desligadas. Abra o LoL. A descoberta busca os caminhos de LeagueClient.exe e LeagueClientUx.exe em execução pelo Windows, o arquivo RiotClientInstalls.json em ProgramData, Arquivos de Programas e pastas padrão nos volumes C a Z. Em instalações personalizadas, informe a pasta absoluta que contém LeagueClient.exe. O lockfile sozinho não confirma conexão.
+2. Confira Diagnósticos. O monitor confirma a conexão pela leitura autenticada da fase via HTTPS. Se falhar o WebSocket, prossegue por consultas periódicas. Sem uma versão válida, o modo é somente leitura e uma nova consulta de versão ocorre após 15 segundos. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
 3. Em Perfis, escolha a rota e adicione campeões. A seta eleva a prioridade. Auto Pick usa a primeira opção elegível no turno ativo. Auto Lock também pode confirmar uma pré-seleção manual. Uma escolha já concluída é ignorada. O cliente pode mudar entre a última consulta e a escrita.
 4. Auto Accept aguarda de 0 a 10.000 ms a partir da observação do ready check. O tempo é aproximado. Há uma tentativa por fase observada, sem repetição após falha ambígua. O controle de duplicação fica em memória e não sobrevive a reinício.
-5. Escolha um campeão e marque favoritos ou uma preferência. Preferir não aplica a skin. Durante a seleção do mesmo campeão, com versão liberada, use Verificar e aplicar. O backend exige propriedade explícita da skin e, para cromas, também do croma. Falta de dados bloqueia a ação. O catálogo não comprova posse. Confira a alteração no cliente. O histórico local registra mudanças de IDs e resultados de chamadas.
+5. Abra Skins, escolha um campeão e clique em uma imagem para ampliá-la. Expanda as variações para ver os cromas. As imagens vêm dos serviços públicos CommunityDragon e Data Dragon e precisam de internet. Marque favoritos ou uma preferência. Preferir não aplica a skin. Durante a seleção do mesmo campeão, com versão liberada, use Verificar e aplicar. O backend exige propriedade explícita da skin e, para cromas, também do croma. Falta de dados bloqueia a ação. O catálogo não comprova posse. Confira a alteração no cliente. O histórico local registra mudanças de IDs e resultados de chamadas.
 6. Fechar a janela envia para a bandeja. Use o menu da bandeja para reabrir ou sair. A inicialização com o Windows é opcional.
+
+## Solução de problemas
+
+- **Cliente detectado** indica processo ou arquivo de conexão encontrado. **Conectado** exige resposta da API local. O Riot Client sozinho não basta. Verifique a mensagem em Diagnósticos antes de trocar a pasta.
+- Se houver erro de acesso, confirme a pasta do LoL e execute os dois programas com a mesma conta e nível de acesso. Se a porta estiver fechada ou a autenticação for recusada, feche o cliente normalmente e reabra. O monitor tentará novamente. Não copie nem compartilhe o lockfile.
+- Em erro de TLS, confira data e hora do Windows e anote o código exibido. Não desative a validação de certificados.
+- Uma falha de imagem não desativa a seleção. A galeria tenta fontes alternativas e informa quando a arte está indisponível.
 
 ## Arquitetura e dados
 
@@ -41,7 +54,19 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 Núcleo Rust testado em Linux com testes unitários e de integração. Build TypeScript/Vite e validação do esquema Tauri concluídos. Navegação, catálogo, escolha de preferência e simulação exercitados em Chromium. A prévia não reproduz respostas da LCU. Os testes Rust exercitam decisões com dados sintéticos.
 
-Permanecem pendentes a compilação nativa e instalação Windows, a validação da cadeia TLS e dos contratos da LCU real, o comportamento em filas especiais, as medições de desempenho e a validação da bandeja e do autostart. A versão é lida na conexão. A revisão manual não comprova compatibilidade. Falhas de formato ou posse podem impedir ações. O histórico é um registro de observações e pode perder mudanças rápidas.
+Na versão 0.1.1, um servidor HTTPS de teste com certificado de laboratório confirmou a leitura da fase com erros 404 na consulta de versão e no WebSocket. A galeria carregou 51 imagens de três campeões no Chromium. A interface do atualizador foi testada com respostas simuladas. Permanecem pendentes a instalação em Windows, a atualização real entre versões assinadas, a validação da cadeia TLS e dos contratos da LCU real, o comportamento em filas especiais, as medições de desempenho e a validação da bandeja e do autostart. A versão é lida na conexão. A revisão manual não comprova compatibilidade. Falhas de formato ou posse podem impedir ações. O histórico é um registro de observações e pode perder mudanças rápidas.
+
+## Preparar um lançamento
+
+1. Atualize as versões em src-tauri/Cargo.toml e tauri.conf.json e sincronize o Cargo.lock. Teste, envie o commit e gere o instalador pelo workflow Windows nesse commit.
+2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
+
+```powershell
+npm run tauri signer sign -- --app-version 0.1.1 release/Nexus_0.1.1_x64-setup.exe
+node scripts/manifest.mjs release
+```
+
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.1.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
 
 ## Referências consultadas
 

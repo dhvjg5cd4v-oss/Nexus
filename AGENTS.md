@@ -16,4 +16,6 @@ Na raiz rode npm ci, npm run build e cargo test --locked --manifest-path src-tau
 
 No Windows use npm run tauri dev. Teste sem cliente, configuração persistente, bandeja, inicialização e simulação. Valide instalação e desinstalação do NSIS gerado por npm run tauri build -- --bundles nsis. Antes de liberar alterações de integração, verifique o contrato autorizado da versão alvo, reconexão, eventos repetidos, troca de turno, escolhas manuais, indisponibilidade do campeão e recusa de skin sem posse. Não use partidas públicas como ambiente de teste.
 
+A versão 0.1.1 separa processo detectado de conexão autenticada, aceita monitoramento por HTTPS sem WebSocket e mantém bloqueio de escrita sem versão válida. Artwork.tsx usa apenas URLs de imagens remotas. Updates.tsx usa o plugin Tauri e exige instalação explícita. Leia a seção de lançamento do README antes de publicar. Nunca registre ou envie a chave de assinatura ao repositório. Use scripts/manifest.mjs para verificar o instalador assinado.
+
 A entrega inicial cobre núcleo e interface com suporte experimental às etapas 0.2–0.4. O próximo marco é validar o desktop e a LCU em Windows e medir recursos em repouso e partida. Atualize o registro de progresso no README com evidências e limitações.
