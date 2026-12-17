@@ -8,12 +8,10 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::{
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio_tungstenite::{
-    connect_async_tls_with_config,
     tungstenite::{client::IntoClientRequest, Message},
     Connector,
 };
@@ -27,57 +25,121 @@ pub struct State {
     pub apply: Option<(u32, u32)>,
 }
 pub type Shared = Arc<Mutex<State>>;
-fn folder(custom: &str) -> Option<PathBuf> {
-    let mut paths = vec![];
-    if !custom.is_empty() {
-        paths.push(PathBuf::from(custom))
-    } else {
-        if let Some(root) = std::env::var_os("ProgramData") {
-            if let Ok(data) =
-                std::fs::read(PathBuf::from(root).join("Riot Games/RiotClientInstalls.json"))
-            {
-                if let Ok(v) = serde_json::from_slice::<Value>(&data) {
-                    if let Some(map) = v["associated_client"].as_object() {
-                        paths.extend(map.keys().map(PathBuf::from))
-                    }
-                }
-            }
-        }
-        for disk in 'C'..='Z' {
-            paths.push(format!("{disk}:/Riot Games/League of Legends").into())
-        }
-    }
-    paths
-        .into_iter()
-        .find(|p| p.is_absolute() && p.join("LeagueClient.exe").is_file())
-}
+mod discovery;
+type Result<T> = std::result::Result<T, String>;
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+const PHASE: &str = "/lol-gameflow/v1/gameflow-phase";
+const VERSION: &str = "/lol-patch/v1/game-version";
+
 fn parse(raw: &str) -> Option<(u16, &str)> {
-    let fields: Vec<_> = raw.trim().split(':').collect();
+    let fields: Vec<_> = raw
+        .trim()
+        .trim_start_matches('\u{feff}')
+        .split(':')
+        .collect();
     if fields.len() != 5
-        || fields[0] != "LeagueClient"
-        || fields[4] != "https"
+        || !matches!(
+            fields[0].to_ascii_lowercase().as_str(),
+            "leagueclient" | "leagueclientux" | "leagueclient.exe" | "leagueclientux.exe"
+        )
+        || fields[1].parse::<u32>().ok()? == 0
+        || !fields[4].eq_ignore_ascii_case("https")
         || fields[3].is_empty()
     {
         return None;
     }
-    Some((fields[2].parse().ok()?, fields[3]))
+    let port = fields[2].parse().ok()?;
+    (port != 0).then_some((port, fields[3]))
+}
+
+fn scalar(body: &str) -> Option<String> {
+    let body = body.trim().trim_start_matches('\u{feff}').trim();
+    let value = serde_json::from_str::<String>(body).unwrap_or_else(|_| body.into());
+    (!value.is_empty()
+        && value.len() <= 80
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b)))
+    .then_some(value)
+}
+fn valid_version(body: &str) -> Option<String> {
+    scalar(body).filter(|v| v.contains('.') && v.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+fn transport_error(e: reqwest::Error) -> String {
+    use std::error::Error;
+    if e.is_timeout() {
+        return "A LCU não respondeu dentro de 3 s".into();
+    }
+    let mut cause = e.source();
+    while let Some(err) = cause {
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            if io.kind() == std::io::ErrorKind::ConnectionRefused {
+                return "Porta local fechada. Aguardando o cliente iniciar".into();
+            }
+            if let Some(code) = io.raw_os_error() {
+                return format!("Conexão local ou certificado TLS recusado (código {code})");
+            }
+        }
+        cause = err.source()
+    }
+    "Não foi possível estabelecer HTTPS local com o certificado da Riot".into()
 }
 struct Client {
     http: reqwest::Client,
     url: String,
 }
 impl Client {
-    async fn get(&self, path: &str) -> Option<Value> {
-        self.http
+    fn new(port: u16, auth: reqwest::header::HeaderValue, host: &str) -> Result<Self> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("authorization", auth);
+        headers.insert(
+            "accept",
+            reqwest::header::HeaderValue::from_static("application/json"),
+        );
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .https_only(true)
+            .resolve("localhost", ([127, 0, 0, 1], port).into())
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(
+                reqwest::Certificate::from_pem(CA).map_err(|_| "Certificado da Riot ilegível")?,
+            )
+            .default_headers(headers)
+            .build()
+            .map_err(|_| "Não foi possível inicializar TLS")?;
+        Ok(Self {
+            http,
+            url: format!("https://{host}:{port}"),
+        })
+    }
+    async fn read(&self, path: &str) -> Result<String> {
+        let response = self
+            .http
             .get(format!("{}{path}", self.url))
             .send()
             .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json()
+            .map_err(transport_error)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(match status.as_u16() {
+                401 | 403 => format!("Autenticação local recusada (HTTP {status})"),
+                _ => format!("LCU respondeu HTTP {status}"),
+            });
+        }
+        response
+            .text()
             .await
-            .ok()
+            .map_err(|_| "Resposta local incompleta".into())
+    }
+    async fn phase(&self) -> Result<String> {
+        scalar(&self.read(PHASE).await?).ok_or("Fase da partida em formato desconhecido".into())
+    }
+    async fn get(&self, path: &str) -> Option<Value> {
+        serde_json::from_str(&self.read(path).await.ok()?).ok()
     }
     async fn write(&self, path: &str, data: Value) -> bool {
         let url = format!("{}{path}", self.url);
@@ -112,139 +174,141 @@ pub async fn monitor(shared: Shared) {
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         }
-        let config = shared.lock().unwrap().config.clone();
-        let path = folder(&config.folder);
+        let dir = shared.lock().unwrap().config.folder.clone();
+        let found = discovery::discover(&dir);
         let mut s = Status {
-            installed: path.is_some(),
-            diagnostic: "Aguardando cliente".into(),
+            installed: found.path.is_some(),
+            detected: found.running,
             ..Default::default()
         };
-        if let Some(raw) = path.and_then(|p| std::fs::read_to_string(p.join("lockfile")).ok()) {
-            s.diagnostic = "Falha de conexão ou versão incompatível".into();
-            let _ = run(&shared, &raw, &mut engine, &config.folder).await;
-        }
+        s.diagnostic = match found.path {
+            None => "Pasta não localizada. Informe a instalação em Configurações".into(),
+            Some(p) => match std::fs::read_to_string(p.join("lockfile")) {
+                Ok(raw) => {
+                    s.detected = true;
+                    run(&shared, &raw, &mut engine, &dir)
+                        .await
+                        .err()
+                        .unwrap_or_else(|| "Atualizando conexão".into())
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => if found.running {
+                    "Cliente iniciando. Aguardando arquivo de conexão"
+                } else {
+                    "Abra o League of Legends para conectar"
+                }
+                .into(),
+                Err(_) => "Sem acesso ao arquivo de conexão. Confira as permissões da pasta".into(),
+            },
+        };
         shared.lock().unwrap().apply = None;
         publish(&shared, s);
         tokio::time::sleep(Duration::from_secs(4)).await
     }
 }
-async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Option<()> {
-    let (port, key) = parse(raw)?;
-    let mut auth: reqwest::header::HeaderValue =
-        format!("Basic {}", STANDARD.encode(format!("riot:{key}")))
-            .parse()
-            .ok()?;
-    auth.set_sensitive(true);
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert("authorization", auth.clone());
-    let client = Client {
-        url: format!("https://127.0.0.1:{port}"),
-        http: reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(3))
-            .tls_built_in_root_certs(false)
-            .add_root_certificate(reqwest::Certificate::from_pem(CA).ok()?)
-            .default_headers(headers)
-            .build()
-            .ok()?,
-    };
-    let version = client
-        .get("/lol-patch/v1/game-version")
-        .await?
-        .as_str()?
-        .to_owned();
-    if version.is_empty() || version.len() > 80 {
-        return None;
-    }
-    let mut req = format!("wss://127.0.0.1:{port}/")
-        .into_client_request()
+
+async fn subscribe(port: u16, host: &str, auth: reqwest::header::HeaderValue) -> Option<Socket> {
+    // Even with the localhost certificate name, never resolve the target via DNS.
+    let tcp = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+        .await
         .ok()?;
+    let mut req = format!("wss://{host}:{port}/").into_client_request().ok()?;
     req.headers_mut().insert("authorization", auth);
     let tls = native_tls::TlsConnector::builder()
         .disable_built_in_roots(true)
         .add_root_certificate(native_tls::Certificate::from_pem(CA).ok()?)
         .build()
         .ok()?;
-    let (mut ws, _) = tokio::time::timeout(
-        Duration::from_secs(5),
-        connect_async_tls_with_config(req, None, false, Some(Connector::NativeTls(tls))),
+    let (mut ws, _) = tokio_tungstenite::client_async_tls_with_config(
+        req,
+        tcp,
+        None,
+        Some(Connector::NativeTls(tls)),
     )
     .await
-    .ok()?
     .ok()?;
     ws.send(Message::Text(r#"[5,"OnJsonApiEvent"]"#.into()))
         .await
         .ok()?;
+    Some(ws)
+}
+
+async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Result<()> {
+    let (port, key) = parse(raw).ok_or("Arquivo de conexão vazio ou incompatível")?;
+    let mut auth: reqwest::header::HeaderValue =
+        format!("Basic {}", STANDARD.encode(format!("riot:{key}")))
+            .parse()
+            .map_err(|_| "Credencial local inválida")?;
+    auth.set_sensitive(true);
+    let mut host = "127.0.0.1";
+    let mut client = Client::new(port, auth.clone(), host)?;
+    let mut phase = match client.phase().await {
+        Ok(v) => v,
+        Err(e) if e.contains("TLS") || e.contains("HTTPS") => {
+            host = "localhost";
+            client = Client::new(port, auth.clone(), host)?;
+            client.phase().await.map_err(|_| e)?
+        }
+        Err(e) => return Err(e),
+    };
+    let mut version = String::new();
+    let mut ws = None;
+    let mut retry_ws = Instant::now();
+    let mut retry_version = Instant::now();
+    let mut version_issue = String::new();
     loop {
-        let phase = client
-            .get("/lol-gameflow/v1/gameflow-phase")
-            .await?
-            .as_str()?
-            .to_owned();
+        let c = shared.lock().unwrap().config.clone();
+        if shared.lock().unwrap().paused || c.folder != dir {
+            return Ok(());
+        }
+        if version.is_empty() && Instant::now() >= retry_version {
+            match client.read(VERSION).await {
+                Ok(body) => match valid_version(&body) {
+                    Some(v) => version = v,
+                    None => version_issue = "Formato de versão desconhecido".into(),
+                },
+                Err(e) => version_issue = e,
+            }
+            retry_version = Instant::now() + Duration::from_secs(15);
+        }
+        let allowed = !version.is_empty() && c.reviewed == version;
         let mut s = Status {
             installed: true,
+            detected: true,
             online: true,
             version: version.clone(),
             phase: phase.clone(),
-            diagnostic: "LCU conectada".into(),
+            diagnostic: if version.is_empty() {
+                format!("Somente leitura • versão indisponível • {version_issue}")
+            } else if !allowed {
+                "Versão pendente de revisão".into()
+            } else {
+                "LCU conectada".into()
+            },
             ..Default::default()
         };
-        if phase.len() > 50 || !phase.chars().all(|x| x.is_ascii_alphanumeric()) {
-            return None;
+        if ws.is_none() {
+            s.diagnostic.push_str(" • monitoramento por HTTPS")
         }
-        let pending = phase == "ReadyCheck"
+        let pending = allowed
+            && c.accept
+            && phase == "ReadyCheck"
             && client
                 .get("/lol-matchmaking/v1/ready-check")
                 .await
                 .is_some_and(|v| v["playerResponse"] == "None" && v["state"] == "InProgress");
-        let c = shared.lock().unwrap().config.clone();
-        if shared.lock().unwrap().paused || c.folder != dir {
-            return None;
-        }
         let mut command = None;
-        if c.reviewed != version {
-            s.diagnostic = "Versão pendente de revisão".into();
-        }
-        if c.reviewed == version && engine.accept(&c, &phase, pending, Instant::now()) {
-            command = Some((ACCEPT.to_string(), Value::Null))
+        if allowed && engine.accept(&c, &phase, pending, Instant::now()) {
+            command = Some((ACCEPT.into(), Value::Null))
         }
         let apply = shared.lock().unwrap().apply.take();
         if phase == "ChampSelect" {
-            let session = client.get(SESSION).await?;
-            let me = local(&session)?;
-            s.role = me["assignedPosition"].as_str().unwrap_or_default().into();
-            s.champion = me["championId"].as_u64()? as u32;
-            s.skin = me["selectedSkinId"].as_u64().unwrap_or_default() as u32;
-            if let Some((champ, id)) = apply.filter(|_| c.reviewed == version) {
-                let list = client
-                    .get("/lol-champ-select/v1/skin-carousel-skins")
-                    .await?;
-                if champ == s.champion {
-                    command = skins::selection(&list, champ, id)
-                        .map(|body| ("/lol-champ-select/v1/session/my-selection".into(), body));
-                }
-                if command.is_none() {
-                    let _ = shared
-                        .lock()
-                        .unwrap()
-                        .db
-                        .log("Skin sem posse confirmada ou campeão alterado");
-                }
-            } else if c.reviewed == version && (c.pick || c.lock) {
-                let ids = client
-                    .get("/lol-champ-select/v1/pickable-champion-ids")
-                    .await?;
-                let ids: Vec<u32> = serde_json::from_value(ids).ok()?;
-                let fresh = client.get(SESSION).await?;
-                command = engine.draft(&c, &fresh, &ids)
-            }
+            command = draft(&client, engine, &c, &mut s, allowed, apply).await;
         }
         publish(shared, s);
         if let Some((path, data)) = command {
             if {
                 let state = shared.lock().unwrap();
-                !state.paused && state.config == c && c.reviewed == version
+                !state.paused && state.config == c && allowed
             } {
                 let ok = client.write(&path, data).await;
                 let _ = shared.lock().unwrap().db.log(&format!(
@@ -254,27 +318,102 @@ async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Opti
                 ));
             }
         }
+        if ws.is_none()
+            && Instant::now() >= retry_ws
+            && phase != "ReadyCheck"
+            && phase != "ChampSelect"
+        {
+            ws = tokio::time::timeout(Duration::from_secs(2), subscribe(port, host, auth.clone()))
+                .await
+                .ok()
+                .flatten();
+            retry_ws = Instant::now() + Duration::from_secs(30);
+            if ws.is_some() {
+                phase = client.phase().await?;
+                continue;
+            }
+        }
         let ms = match phase.as_str() {
             "ReadyCheck" => 250,
             "ChampSelect" => 1200,
+            "Matchmaking" => 1500,
+            _ if ws.is_none() => 3000,
             _ => 15000,
         };
-        let deadline = tokio::time::sleep(Duration::from_millis(ms));
-        tokio::pin!(deadline);
-        loop {
-            tokio::select! {
-            _=&mut deadline=>break,
-            msg=ws.next()=>match msg?.ok()?{
-            Message::Close(_)=>return None,
-            Message::Text(t) if t.contains("gameflow-phase")||t.contains("champ-select/v1/session")||t.contains("ready-check")=>{tokio::time::sleep(Duration::from_millis(120)).await;break},
-            _=>{}
+        if let Some(socket) = ws.as_mut() {
+            let deadline = tokio::time::sleep(Duration::from_millis(ms));
+            tokio::pin!(deadline);
+            loop {
+                tokio::select! {
+                    _=&mut deadline=>break,
+                    msg=socket.next()=>match msg{
+                        None|Some(Err(_))|Some(Ok(Message::Close(_)))=>{ws=None;break},
+                        Some(Ok(Message::Text(t))) if t.contains("gameflow-phase")||t.contains("champ-select/v1/session")||t.contains("ready-check")=>{tokio::time::sleep(Duration::from_millis(120)).await;break},
+                        _=>{}
+                    }
+                }
             }
-            }
+        } else {
+            tokio::time::sleep(Duration::from_millis(ms)).await
         }
+        phase = client.phase().await?;
     }
 }
+
+async fn draft(
+    client: &Client,
+    engine: &mut Engine,
+    c: &Config,
+    s: &mut Status,
+    allowed: bool,
+    apply: Option<(u32, u32)>,
+) -> Option<(String, Value)> {
+    let session = client.get(SESSION).await?;
+    let me = local(&session)?;
+    s.role = me["assignedPosition"].as_str().unwrap_or_default().into();
+    s.champion = me["championId"].as_u64()? as u32;
+    s.skin = me["selectedSkinId"].as_u64().unwrap_or_default() as u32;
+    if !allowed {
+        return None;
+    }
+    if let Some((champ, id)) = apply {
+        let list = client
+            .get("/lol-champ-select/v1/skin-carousel-skins")
+            .await?;
+        if champ == s.champion {
+            if let Some(body) = skins::selection(&list, champ, id) {
+                return Some(("/lol-champ-select/v1/session/my-selection".into(), body));
+            }
+        }
+        s.diagnostic = "Skin sem posse confirmada ou campeão alterado".into()
+    } else if c.pick || c.lock {
+        let ids = client
+            .get("/lol-champ-select/v1/pickable-champion-ids")
+            .await?;
+        let ids: Vec<u32> = serde_json::from_value(ids).ok()?;
+        let fresh = client.get(SESSION).await?;
+        return engine.draft(c, &fresh, &ids);
+    }
+    None
+}
 #[test]
-fn invalid_lock() {
-    assert!(parse("LeagueClient:1:123:x:http").is_none());
+fn lock_formats() {
+    assert_eq!(
+        parse("\u{feff}LeagueClientUx.exe:2:9000:test:https\r\n"),
+        Some((9000, "test"))
+    );
+    assert!(parse("LeagueClient:1:0:x:https").is_none());
+    assert!(parse("LeagueClient:1:8888:x:http").is_none());
+    assert!(parse("LeagueClient:1:8888::https").is_none());
     assert_eq!(parse("LeagueClient:1:123:x:https"), Some((123, "x")))
+}
+#[test]
+fn scalar_formats() {
+    assert_eq!(scalar("None").unwrap(), "None");
+    assert_eq!(scalar("\"Lobby\"").unwrap(), "Lobby");
+    assert_eq!(valid_version("\"16.24.123.456\"").unwrap(), "16.24.123.456");
+    assert_eq!(valid_version(" 16.24.123.456\n").unwrap(), "16.24.123.456");
+    for bad in ["", "null", "0", "{}", "internal error"] {
+        assert!(valid_version(bad).is_none())
+    }
 }

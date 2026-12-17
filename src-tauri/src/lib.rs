@@ -21,6 +21,7 @@ pub struct Config {
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
     pub installed: bool,
+    pub detected: bool,
     pub online: bool,
     pub phase: String,
     pub version: String,

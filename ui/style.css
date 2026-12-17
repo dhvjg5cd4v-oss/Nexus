@@ -357,3 +357,15 @@ dialog img {
 dialog::backdrop {
   background: #030811dc;
 }
+.badge.offline i {
+  background: #ffc67c;
+  box-shadow: none;
+}
+article > span {
+  display: block;
+  max-width: 67%;
+  overflow-wrap: anywhere;
+}
+.log time {
+  white-space: nowrap;
+}

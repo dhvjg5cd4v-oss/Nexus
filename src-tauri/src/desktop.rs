@@ -26,7 +26,8 @@ fn save(state: tauri::State<Shared>, config: Config) -> Result<(), String> {
 #[tauri::command]
 fn apply(state: tauri::State<Shared>, champ: u32, id: u32) -> Result<(), String> {
     let mut app = state.lock().unwrap();
-    if app.config.reviewed != app.status.version
+    if app.status.version.is_empty()
+        || app.config.reviewed != app.status.version
         || app.status.phase != "ChampSelect"
         || app.status.champion != champ
     {

@@ -86,6 +86,7 @@ const defaults: Config = {
 const initial = {
   online: false,
   installed: false,
+  detected: false,
   champion: 0,
   skin: 0,
   phase: "",
@@ -287,6 +288,7 @@ function App() {
             {c.preferred[target] === x.id ? "Preferida" : "Preferir"}
           </button>
           {!sim &&
+            !!s.version &&
             s.version === c.reviewed &&
             s.phase === "ChampSelect" &&
             s.champion === target && (
@@ -329,15 +331,21 @@ function App() {
           );
         })}
         <footer>
-          <Radio size={18} /> Nexus • v0.1.0
+          <Radio size={18} /> Nexus • v0.1.1
         </footer>
       </aside>
       <main>
         <header>
           <h1>{pages[page]}</h1>
-          <span className="badge">
+          <span className={"badge" + (!sim && !s.online ? " offline" : "")}>
             <i />
-            {sim ? "Simulação" : s.online ? "Conectado" : "Desconectado"}
+            {sim
+              ? "Simulação"
+              : s.online
+                ? "Conectado"
+                : s.detected
+                  ? "Cliente detectado"
+                  : "Desconectado"}
           </span>
         </header>
         {error && <p className="notice">{error}</p>}
@@ -365,7 +373,7 @@ function App() {
           </div>
         )}
         <fieldset disabled={!ready}>
-          {!sim && s.online && s.version !== c.reviewed && (
+          {!sim && s.online && !!s.version && s.version !== c.reviewed && (
             <section>
               <b>Envio de ações bloqueado • versão {s.version}</b>
               <p>
@@ -381,13 +389,20 @@ function App() {
             <>
               <article>
                 <label>FASE ATUAL</label>
-                <h1>{phases[s.phase] || s.phase || "Aguardando cliente"}</h1>
+                <h1>
+                  {phases[s.phase] ||
+                    s.phase ||
+                    (s.detected
+                      ? "Conectando ao cliente"
+                      : "Aguardando cliente")}
+                </h1>
                 <span>
                   {sim
                     ? "Cenário de teste"
                     : s.online
-                      ? "League of Legends • " + s.version
-                      : "Abra o League of Legends para conectar."}
+                      ? "League of Legends • " +
+                        (s.version || "Somente leitura")
+                      : s.diagnostic}
                 </span>
                 <div className="stats">
                   {[
