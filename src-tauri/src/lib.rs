@@ -12,6 +12,7 @@ pub struct Config {
     pub delay: u64,
     pub pick: bool,
     pub lock: bool,
+    pub auto_skin: bool,
     pub roles: BTreeMap<String, Vec<u32>>,
     pub favorites: Vec<u32>,
     pub preferred: BTreeMap<u32, u32>,
@@ -28,6 +29,9 @@ pub struct Status {
     pub champion: u32,
     pub role: String,
     pub skin: u32,
+    pub skin_note: String,
+    #[serde(skip)]
+    pub game: Option<u64>,
     pub simulation: bool,
     pub diagnostic: String,
 }

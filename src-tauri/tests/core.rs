@@ -88,3 +88,50 @@ fn monitor_can_run_on_tokio_workers() {
         apply: None,
     }))));
 }
+
+#[test]
+fn swain_owned_and_chromas() {
+    let mut list = json!([
+        {"championId":50,"id":50003,"ownership":{"owned":true},"unlocked":true},
+        {"championId":50,"id":50012,"ownership":{"owned":true},"childSkins":[
+            {"championId":50,"parentSkinId":50012,"id":50013,"ownership":{"owned":true}},
+            {"championId":50,"parentSkinId":50012,"id":50014,"ownership":{"owned":false},"unlocked":true}
+        ]}
+    ]);
+    assert_eq!(
+        skins::selection(&list, 50, 50003),
+        Some(json!({"selectedSkinId":50003}))
+    );
+    assert!(skins::selection(&list, 50, 50013).is_some());
+    assert!(skins::selection(&list, 50, 50014).is_none());
+    list[0]["disabled"] = json!(true);
+    list[1]["ownership"]["owned"] = json!(false);
+    assert!(skins::selection(&list, 50, 50003).is_none());
+    assert!(skins::selection(&list, 50, 50013).is_none());
+}
+#[test]
+fn preference_needs_client_confirmation_and_respects_later_choice() {
+    let mut t = skins::Tracker::default();
+    let mut s = nexus::Status {
+        game: Some(1),
+        champion: 50,
+        skin: 50000,
+        ..Default::default()
+    };
+    assert!(!Config::default().auto_skin);
+    t.observe(&s);
+    assert_eq!(t.auto(50003), Some(50003));
+    t.sent(50003);
+    t.observe(&s);
+    assert!(!t.note.contains("Cliente confirmou"));
+    assert!(t.auto(50003).is_none());
+    s.skin = 50003;
+    t.observe(&s);
+    assert!(t.note.contains("Cliente confirmou"));
+    s.skin = 50012;
+    t.observe(&s);
+    assert!(t.auto(50003).is_none());
+    s.game = Some(2);
+    t.observe(&s);
+    assert_eq!(t.auto(50003), Some(50003));
+}

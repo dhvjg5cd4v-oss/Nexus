@@ -53,6 +53,10 @@ const phases: Record<string, string> = {
 const autos = {
   accept: ["Auto Accept", "Aceitar a partida encontrada"],
   pick: ["Auto Pick", "Pré-selecionar conforme a rota"],
+  auto_skin: [
+    "Aplicar skin preferida",
+    "Após confirmar o campeão, se a skin for sua",
+  ],
   lock: ["Auto Lock", "Confirmar a seleção, inclusive a manual"],
 };
 type Config = {
@@ -60,6 +64,7 @@ type Config = {
   accept: boolean;
   pick: boolean;
   lock: boolean;
+  auto_skin: boolean;
   delay: number;
   folder: string;
   preferred: Record<number, number>;
@@ -80,6 +85,7 @@ const defaults: Config = {
   accept: false,
   pick: false,
   lock: false,
+  auto_skin: false,
   folder: "",
   delay: 0,
   preferred: {},
@@ -92,6 +98,7 @@ const initial = {
   detected: false,
   champion: 0,
   skin: 0,
+  skin_note: "",
   phase: "",
   role: "",
   version: "",
@@ -272,6 +279,24 @@ function App() {
       </button>
     );
   }
+  const canApply =
+    !sim &&
+    s.online &&
+    !!s.version &&
+    c.reviewed === s.version &&
+    s.phase === "ChampSelect" &&
+    !!s.champion;
+  async function applySkin(id: number) {
+    try {
+      await invoke("apply", { champ: s.champion, id });
+      openPalette(null);
+      fail("");
+    } catch {
+      fail(
+        "Pedido pendente ou seleção indisponível. Confira a fase e a versão do cliente.",
+      );
+    }
+  }
   function item(x: Skin, parent?: Skin) {
     return (
       <div key={x.id} className="skinRow">
@@ -293,25 +318,11 @@ function App() {
           >
             {c.preferred[target] === x.id ? "Preferida" : "Preferir"}
           </button>
-          {!sim &&
-            !!s.version &&
-            s.version === c.reviewed &&
-            s.phase === "ChampSelect" &&
-            s.champion === target && (
-              <button
-                onClick={() =>
-                  invoke("apply", { champ: target, id: x.id })
-                    .then(() =>
-                      fail(
-                        "Pedido enviado para verificação de posse. Consulte Diagnósticos.",
-                      ),
-                    )
-                    .catch(() => fail("Seleção indisponível"))
-                }
-              >
-                Verificar e aplicar
-              </button>
-            )}
+          {canApply && s.champion === target && (
+            <button disabled={s.skin === x.id} onClick={() => applySkin(x.id)}>
+              {s.skin === x.id ? "No cliente" : "Verificar e aplicar"}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -391,6 +402,9 @@ function App() {
               </button>
             </section>
           )}
+          {!sim && s.online && !s.version && (
+            <p className="notice">{s.diagnostic}. Ações bloqueadas.</p>
+          )}
           {page === 0 && (
             <>
               <article>
@@ -414,6 +428,12 @@ function App() {
                   {[
                     ["Campeão", name(s.champion)],
                     ["Skin preferida", skin(preferred)],
+                    [
+                      s.phase === "ChampSelect"
+                        ? "Skin no cliente"
+                        : "Última skin",
+                      skin(s.skin),
+                    ],
                     ["Rota", roles[s.role as keyof typeof roles] || "—"],
                   ].map(([t, v]) => (
                     <div key={t}>
@@ -423,6 +443,29 @@ function App() {
                   ))}
                 </div>
               </article>
+              {!sim && !!s.champion && (
+                <section className="skinState">
+                  <span role="status">
+                    {s.skin_note ||
+                      (s.phase === "ChampSelect" &&
+                      preferred &&
+                      s.skin === preferred
+                        ? "Sua preferida está selecionada no LoL."
+                        : !preferred
+                          ? "Nenhuma preferência salva para este campeão."
+                          : !canApply
+                            ? "Aguarde a liberação das ações."
+                            : c.auto_skin
+                              ? "Aguardando confirmação do campeão e disponibilidade da skin."
+                              : "Preferência salva. A aplicação automática está desligada.")}
+                  </span>
+                  {canApply && !!preferred && preferred !== s.skin && (
+                    <button onClick={() => applySkin(preferred)}>
+                      Aplicar preferida agora
+                    </button>
+                  )}
+                </section>
+              )}
               <div className="cols">
                 <section>
                   <h3>
@@ -525,8 +568,16 @@ function App() {
           {page === 2 && (
             <>
               <p>
-                Catálogo público • Posse verificada apenas ao solicitar
-                aplicação durante a seleção.
+                Preferir salva sua escolha.{" "}
+                {c.auto_skin
+                  ? "Aplicação automática ativada."
+                  : "Ative “Aplicar skin preferida” em Automações ou aplique manualmente."}{" "}
+                Só é possível trocar skins possuídas durante a seleção.
+                {s.skin_note && (
+                  <strong className="skinFeedback" role="status">
+                    {s.skin_note}
+                  </strong>
+                )}
               </p>
               {cache[target] && (
                 <div className="gallery">
@@ -688,6 +739,7 @@ function App() {
                   atual {skin(s.skin)}
                 </p>
               </section>
+              {s.skin_note && <p>{s.skin_note}</p>}
               {logView(100)}
             </>
           )}

@@ -442,3 +442,25 @@ article > span {
   height: 88px;
   aspect-ratio: auto;
 }
+.stats {
+  gap: 5%;
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.skinState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+}
+.skinState button {
+  flex-shrink: 0;
+  color: var(--mint);
+}
+.skinFeedback {
+  display: block;
+  font: inherit;
+  color: var(--mint);
+  margin-top: 10px;
+}
