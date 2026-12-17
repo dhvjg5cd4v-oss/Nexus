@@ -18,6 +18,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import "./style.css";
+import { Artwork, type Skin } from "./Artwork";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
   pages = [
@@ -69,7 +70,7 @@ type Champ = {
   title: string;
   tags: string[];
 };
-type Skin = { id: number; name: string; chromas?: Skin[]; colors?: string[] };
+
 type Logs = [string, string][];
 const defaults: Config = {
   reviewed: "",
@@ -268,9 +269,10 @@ function App() {
   }
   function item(x: Skin) {
     return (
-      <div key={x.id} className="line">
+      <div key={x.id} className="skinRow">
+        <Artwork key={x.id} skin={x} alias={champ(target)?.id} />
         <span>
-          <i style={{ background: x.colors?.[0] }} />
+          {x.colors && <i style={{ background: x.colors[0] }} />}
           {x.name}
           <small>#{x.id}</small>
         </span>
@@ -505,27 +507,33 @@ function App() {
                 Catálogo público • Posse verificada apenas ao solicitar
                 aplicação durante a seleção.
               </p>
-              {cache[target]?.map((x) => {
-                const group = [x, ...(x.chromas || [])].filter(
-                  (y) =>
-                    match(y.name) &&
-                    (filter !== "Favoritos" || c.favorites.includes(y.id)),
-                );
-                return (
-                  group.length > 0 &&
-                  (filter !== "Com cromas" || x.chromas?.length) && (
-                    <section key={x.id}>
-                      {item(group[0])}
-                      {group.length > 1 && (
-                        <details>
-                          <summary>Mais {group.length - 1} variações</summary>
-                          {group.slice(1).map(item)}
-                        </details>
-                      )}
-                    </section>
-                  )
-                );
-              })}
+              {cache[target] && (
+                <div className="gallery">
+                  {cache[target].map((x) => {
+                    const group = [x, ...(x.chromas || [])].filter(
+                      (y) =>
+                        match(y.name) &&
+                        (filter !== "Favoritos" || c.favorites.includes(y.id)),
+                    );
+                    return (
+                      group.length > 0 &&
+                      (filter !== "Com cromas" || !!x.chromas?.length) && (
+                        <section className="skinCard" key={x.id}>
+                          {item(group[0])}
+                          {group.length > 1 && (
+                            <details>
+                              <summary>
+                                Mais {group.length - 1} variações
+                              </summary>
+                              {group.slice(1).map(item)}
+                            </details>
+                          )}
+                        </section>
+                      )
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
           {page === 3 && (
