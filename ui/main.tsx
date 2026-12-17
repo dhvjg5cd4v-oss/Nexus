@@ -18,6 +18,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import "./style.css";
+import { Updates, appVersion } from "./Updates";
 import { Artwork, type Skin } from "./Artwork";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
@@ -331,7 +332,7 @@ function App() {
           );
         })}
         <footer>
-          <Radio size={18} /> Nexus • v0.1.1
+          <Radio size={18} /> Nexus • v{appVersion}
         </footer>
       </aside>
       <main>
@@ -632,6 +633,14 @@ function App() {
               </section>
               {logView(100)}
             </>
+          )}
+          {page === 6 && (
+            <Updates
+              blocked={
+                live.online &&
+                !["None", "Lobby", "EndOfGame"].includes(live.phase)
+              }
+            />
           )}
           {page === 6 && (
             <section>

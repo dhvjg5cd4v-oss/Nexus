@@ -44,6 +44,7 @@ fn pause(state: tauri::State<Shared>, value: bool) {
 }
 pub fn start() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;

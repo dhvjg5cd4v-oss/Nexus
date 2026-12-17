@@ -6,7 +6,8 @@
     "moduleResolution": "bundler",
     "target": "ES2022",
     "types": ["vite/client"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "resolveJsonModule": true
   },
   "include": ["ui"]
 }
