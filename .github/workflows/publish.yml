@@ -1,0 +1,61 @@
+name: Publicar Nexus assinado
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID da compilação Nexus Windows
+        required: true
+        type: string
+      signature:
+        description: Conteúdo público do arquivo .exe.sig (nunca a chave privada)
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Conferir origem da compilação
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -eu
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq 'select(.path==".github/workflows/windows.yml" and .head_branch=="main" and .event=="workflow_dispatch" and .conclusion=="success") | .head_sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nexus-x64
+          path: release
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+      - name: Verificar assinatura e gerar manifesto
+        id: package
+        env:
+          SIGNATURE: ${{ inputs.signature }}
+        run: |
+          set -eu
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf '%s' "$SIGNATURE" > "release/Nexus_${version}_x64-setup.exe.sig"
+          node scripts/manifest.mjs release
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          set -eu
+          exe="release/Nexus_${VERSION}_x64-setup.exe"
+          gh release create "v$VERSION" --target "$SHA" --title "Nexus $VERSION • Windows x64" \
+            --notes-file ".github/notes/$VERSION.md" "$exe" "$exe.sig" release/latest.json release/SHA256SUMS.txt
