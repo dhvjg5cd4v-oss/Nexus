@@ -5,15 +5,11 @@ import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
   LayoutGrid,
   Users,
-  Layers,
   Zap,
   Route,
   Activity,
   Settings,
-  Star,
   ChevronRight,
-  Palette,
-  X,
   ArrowUp,
   Trash2,
   Radio,
@@ -21,19 +17,17 @@ import {
 } from "lucide-react";
 import "./style.css";
 import { Updates, appVersion } from "./Updates";
-import { Artwork, type Skin } from "./Artwork";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
   pages = [
     "Dashboard",
     "Campeões",
-    "Skins",
     "Automações",
     "Perfis",
     "Diagnósticos",
     "Configurações",
   ],
-  icons = [LayoutGrid, Users, Layers, Zap, Route, Activity, Settings];
+  icons = [LayoutGrid, Users, Zap, Route, Activity, Settings];
 const roles = {
   top: "Top",
   jungle: "Jungle",
@@ -52,23 +46,24 @@ const phases: Record<string, string> = {
 };
 const autos = {
   accept: ["Auto Accept", "Aceitar a partida encontrada"],
-  pick: ["Auto Pick", "Pré-selecionar conforme a rota"],
-  auto_skin: [
-    "Aplicar skin preferida",
-    "Após confirmar o campeão, se a skin for sua",
+
+  pre_pick: ["Pré-pick", "Mostrar intenção durante o planejamento"],
+  auto_ban: ["Auto Ban", "Banir no seu turno e respeitar intenções aliadas"],
+  auto_pick: [
+    "Auto Pick",
+    "Confirmar o primeiro campeão disponível no seu turno",
   ],
-  lock: ["Auto Lock", "Confirmar a seleção, inclusive a manual"],
 };
 type Config = {
   reviewed: string;
   accept: boolean;
-  pick: boolean;
-  lock: boolean;
-  auto_skin: boolean;
+
+  pre_pick: boolean;
+  auto_ban: boolean;
+  auto_pick: boolean;
+  bans: Record<string, number[]>;
   delay: number;
   folder: string;
-  preferred: Record<number, number>;
-  favorites: number[];
   roles: Record<string, number[]>;
 };
 type Champ = {
@@ -83,13 +78,13 @@ type Logs = [string, string][];
 const defaults: Config = {
   reviewed: "",
   accept: false,
-  pick: false,
-  lock: false,
-  auto_skin: false,
+
+  pre_pick: false,
+  auto_ban: false,
+  auto_pick: false,
+  bans: {},
   folder: "",
   delay: 0,
-  preferred: {},
-  favorites: [],
   roles: {},
 };
 const initial = {
@@ -97,8 +92,6 @@ const initial = {
   installed: false,
   detected: false,
   champion: 0,
-  skin: 0,
-  skin_note: "",
   phase: "",
   role: "",
   version: "",
@@ -117,15 +110,14 @@ function App() {
     [error, fail] = useState(""),
     [start, boot] = useState(false),
     [ready, loaded] = useState(!desktop);
-  const [palette, openPalette] = useState<Skin | null>(null);
+
+  const [mode, setMode] = useState<"roles" | "bans">("roles");
   const [sim, simulate] = useState(!desktop),
     [step, next] = useState(0),
     [events, record] = useState<Logs>([]),
     [champions, list] = useState<Champ[]>([]),
     [version, patch] = useState(""),
     [query, search] = useState(""),
-    [target, select] = useState(103),
-    [cache, cacheSkins] = useState<Record<number, Skin[]>>({}),
     [role, route] = useState("middle"),
     [filter, show] = useState("");
   function nav(i: number) {
@@ -193,24 +185,6 @@ function App() {
     : live;
   const champ = (id: number) => champions.find((x) => +x.key === id),
     name = (id: number) => champ(id)?.name || (id ? "#" + id : "—");
-  const preferred = c.preferred[s.champion];
-  useEffect(() => {
-    const id = page === 2 ? target : s.champion;
-    if (!id || cache[id]) return;
-    get(
-      "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/pt_br/v1/champions/" +
-        id +
-        ".json",
-    )
-      .then((x) => cacheSkins((prev) => ({ ...prev, [id]: x.skins })))
-      .catch(() =>
-        fail("Catálogo de skins indisponível. Verifique a conexão."),
-      );
-  }, [target, page, s.champion]);
-  const skin = (id: number) =>
-    cache[s.champion]
-      ?.flatMap((x) => [x, ...(x.chromas || [])])
-      .find((x) => x.id === id)?.name || (id ? "#" + id : "—");
   function change(delta: Partial<Config>) {
     const config = { ...c, ...delta };
     set(config);
@@ -219,8 +193,38 @@ function App() {
         fail("Falha ao salvar. Confira as configurações antes de continuar."),
       );
   }
-  const picks = c.roles[role] || [],
-    update = (ids: number[]) => change({ roles: { ...c.roles, [role]: ids } });
+
+  const picks = c[mode][role] || [],
+    update = (ids: number[]) => change({ [mode]: { ...c[mode], [role]: ids } });
+  const profile = (
+    <>
+      <div className="tools">
+        <button
+          className={mode === "roles" ? "active" : ""}
+          onClick={() => setMode("roles")}
+        >
+          Pré-pick e escolha
+        </button>
+        <button
+          className={mode === "bans" ? "active" : ""}
+          onClick={() => setMode("bans")}
+        >
+          Banimentos
+        </button>
+      </div>
+      <div className="tools">
+        {Object.entries(roles).map(([k, v]) => (
+          <button
+            key={k}
+            className={role === k ? "active" : ""}
+            onClick={() => route(k)}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+    </>
+  );
   const match = (x: string) => x.toLowerCase().includes(query.toLowerCase());
   const options = champions.map((x) => (
     <option key={x.key} value={x.key}>
@@ -260,71 +264,6 @@ function App() {
           <p>Nenhum evento registrado.</p>
         )}
       </section>
-    );
-  }
-  function favorite(x: Skin) {
-    const on = c.favorites.includes(x.id);
-    return (
-      <button
-        title="Favorito"
-        onClick={() =>
-          change({
-            favorites: on
-              ? c.favorites.filter((i) => i !== x.id)
-              : [...c.favorites, x.id],
-          })
-        }
-      >
-        <Star size={16} fill={on ? "gold" : "none"} />
-      </button>
-    );
-  }
-  const canApply =
-    !sim &&
-    s.online &&
-    !!s.version &&
-    c.reviewed === s.version &&
-    s.phase === "ChampSelect" &&
-    !!s.champion;
-  async function applySkin(id: number) {
-    try {
-      await invoke("apply", { champ: s.champion, id });
-      openPalette(null);
-      fail("");
-    } catch {
-      fail(
-        "Pedido pendente ou seleção indisponível. Confira a fase e a versão do cliente.",
-      );
-    }
-  }
-  function item(x: Skin, parent?: Skin) {
-    return (
-      <div key={x.id} className="skinRow">
-        <Artwork key={x.id} skin={x} alias={champ(target)?.id} />
-        <span>
-          {x.colors && <i style={{ background: x.colors[0] }} />}
-          {parent && x.name.startsWith(parent.name + " (")
-            ? x.name.slice(parent.name.length + 2, -1)
-            : x.name}
-          {!parent && <small>#{x.id}</small>}
-        </span>
-        <div className="tools">
-          {favorite(x)}
-          <button
-            className={c.preferred[target] === x.id ? "active" : ""}
-            onClick={() =>
-              change({ preferred: { ...c.preferred, [target]: x.id } })
-            }
-          >
-            {c.preferred[target] === x.id ? "Preferida" : "Preferir"}
-          </button>
-          {canApply && s.champion === target && (
-            <button disabled={s.skin === x.id} onClick={() => applySkin(x.id)}>
-              {s.skin === x.id ? "No cliente" : "Verificar e aplicar"}
-            </button>
-          )}
-        </div>
-      </div>
     );
   }
   return (
@@ -427,13 +366,9 @@ function App() {
                 <div className="stats">
                   {[
                     ["Campeão", name(s.champion)],
-                    ["Skin preferida", skin(preferred)],
-                    [
-                      s.phase === "ChampSelect"
-                        ? "Skin no cliente"
-                        : "Última skin",
-                      skin(s.skin),
-                    ],
+
+                    ["Primeiro pick", name(c.roles[s.role]?.[0] || 0)],
+                    ["Primeiro ban", name(c.bans[s.role]?.[0] || 0)],
                     ["Rota", roles[s.role as keyof typeof roles] || "—"],
                   ].map(([t, v]) => (
                     <div key={t}>
@@ -443,34 +378,11 @@ function App() {
                   ))}
                 </div>
               </article>
-              {!sim && !!s.champion && (
-                <section className="skinState">
-                  <span role="status">
-                    {s.skin_note ||
-                      (s.phase === "ChampSelect" &&
-                      preferred &&
-                      s.skin === preferred
-                        ? "Sua preferida está selecionada no LoL."
-                        : !preferred
-                          ? "Nenhuma preferência salva para este campeão."
-                          : !canApply
-                            ? "Aguarde a liberação das ações."
-                            : c.auto_skin
-                              ? "Aguardando confirmação do campeão e disponibilidade da skin."
-                              : "Preferência salva. A aplicação automática está desligada.")}
-                  </span>
-                  {canApply && !!preferred && preferred !== s.skin && (
-                    <button onClick={() => applySkin(preferred)}>
-                      Aplicar preferida agora
-                    </button>
-                  )}
-                </section>
-              )}
               <div className="cols">
                 <section>
                   <h3>
                     <Zap size={17} /> Automações{" "}
-                    <button aria-label="Configurar" onClick={() => nav(3)}>
+                    <button aria-label="Configurar" onClick={() => nav(2)}>
                       <ChevronRight size={16} />
                     </button>
                   </h3>
@@ -480,48 +392,41 @@ function App() {
               </div>
             </>
           )}
-          {(page === 1 || page === 2) && (
+          {page === 1 && (
             <>
+              {profile}
+              <p>
+                Clique para adicionar à lista de{" "}
+                {mode === "roles" ? "escolhas" : "banimentos"} da rota. Ajuste a
+                ordem em Perfis.
+              </p>
               <div className="tools">
-                {page === 2 && (
-                  <select
-                    value={target}
-                    onChange={(e) => select(+e.target.value)}
-                  >
-                    {options}
-                  </select>
-                )}
                 <input
-                  placeholder={
-                    page === 1 ? "Buscar campeão" : "Buscar skin ou croma"
-                  }
+                  placeholder="Buscar campeão"
                   value={query}
                   onChange={(e) => search(e.target.value)}
                 />
                 <select value={filter} onChange={(e) => show(e.target.value)}>
                   <option value="">Todos</option>
-                  {(page === 1
-                    ? [
-                        "Mage",
-                        "Tank",
-                        "Assassin",
-                        "Marksman",
-                        "Fighter",
-                        "Support",
-                      ]
-                    : ["Favoritos", "Com cromas"]
-                  ).map((x, i) => (
+                  {[
+                    "Mage",
+                    "Tank",
+                    "Assassin",
+                    "Marksman",
+                    "Fighter",
+                    "Support",
+                  ].map((x, i) => (
                     <option key={x} value={x}>
-                      {page === 1
-                        ? [
-                            "Mago",
-                            "Tanque",
-                            "Assassino",
-                            "Atirador",
-                            "Lutador",
-                            "Suporte",
-                          ][i]
-                        : x}
+                      {
+                        [
+                          "Mago",
+                          "Tanque",
+                          "Assassino",
+                          "Atirador",
+                          "Lutador",
+                          "Suporte",
+                        ][i]
+                      }
                     </option>
                   ))}
                 </select>
@@ -544,10 +449,8 @@ function App() {
                 .map((x) => (
                   <button
                     key={x.key}
-                    onClick={() => {
-                      select(+x.key);
-                      nav(2);
-                    }}
+                    disabled={picks.includes(+x.key)}
+                    onClick={() => update([...picks, +x.key])}
                   >
                     <img
                       loading="lazy"
@@ -566,101 +469,6 @@ function App() {
             </div>
           )}
           {page === 2 && (
-            <>
-              <p>
-                Preferir salva sua escolha.{" "}
-                {c.auto_skin
-                  ? "Aplicação automática ativada."
-                  : "Ative “Aplicar skin preferida” em Automações ou aplique manualmente."}{" "}
-                Só é possível trocar skins possuídas durante a seleção.
-                {s.skin_note && (
-                  <strong className="skinFeedback" role="status">
-                    {s.skin_note}
-                  </strong>
-                )}
-              </p>
-              {cache[target] && (
-                <div className="gallery">
-                  {cache[target].map((x) => {
-                    const variations = x.chromas || [];
-                    const visible = [x, ...variations].filter(
-                      (y) =>
-                        match(y.name) &&
-                        (filter !== "Favoritos" || c.favorites.includes(y.id)),
-                    );
-                    if (
-                      !visible.length ||
-                      (filter === "Com cromas" && !variations.length)
-                    )
-                      return null;
-                    const chosen = variations.find(
-                      (y) => y.id === c.preferred[target],
-                    );
-                    return (
-                      <section className="skinCard" key={x.id}>
-                        {item(visible[0])}
-                        {variations.length > 0 && (
-                          <button
-                            className="paletteButton"
-                            onClick={() => openPalette(x)}
-                            aria-label={"Abrir cromas de " + x.name}
-                          >
-                            <Palette size={14} />
-                            {variations.length}{" "}
-                            {variations.length === 1 ? "croma" : "cromas"}
-                            {chosen && (
-                              <i
-                                title={chosen.name}
-                                style={{ background: chosen.colors?.[0] }}
-                              />
-                            )}
-                            <ChevronRight size={14} />
-                          </button>
-                        )}
-                      </section>
-                    );
-                  })}
-                  {palette && (
-                    <dialog
-                      aria-labelledby="paletteTitle"
-                      className="paletteDialog"
-                      ref={(node) => {
-                        if (node && !node.open) node.showModal();
-                      }}
-                      onClose={(e) => {
-                        if (e.target === e.currentTarget) openPalette(null);
-                      }}
-                      onClick={(e) => {
-                        if (e.target === e.currentTarget)
-                          e.currentTarget.close();
-                      }}
-                    >
-                      <div>
-                        <header>
-                          <div>
-                            <label>CROMAS</label>
-                            <h2 id="paletteTitle">{palette.name}</h2>
-                          </div>
-                          <button
-                            aria-label="Fechar cromas"
-                            onClick={(e) =>
-                              e.currentTarget.closest("dialog")?.close()
-                            }
-                          >
-                            <X size={18} />
-                          </button>
-                        </header>
-                        <div className="swatches">
-                          {palette.chromas?.map((x) => item(x, palette))}
-                        </div>
-                      </div>
-                    </dialog>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-          {page === 3 && (
             <section>
               {controls}
               <p>Atraso do Auto Accept em ms</p>
@@ -679,19 +487,9 @@ function App() {
               />
             </section>
           )}
-          {page === 4 && (
+          {page === 3 && (
             <section>
-              <div className="tools">
-                {Object.entries(roles).map(([k, v]) => (
-                  <button
-                    key={k}
-                    className={role === k ? "active" : ""}
-                    onClick={() => route(k)}
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
+              {profile}
               <p>A primeira opção disponível tem prioridade.</p>
               <select
                 value=""
@@ -729,21 +527,19 @@ function App() {
               ))}
             </section>
           )}
-          {page === 5 && (
+          {page === 4 && (
             <>
               <section>
                 {s.diagnostic}
                 <p>
                   Instalação {s.installed ? "localizada" : "não detectada"} •
-                  Cliente {s.version || "—"} • Data Dragon {version} • Skin
-                  atual {skin(s.skin)}
+                  Cliente {s.version || "—"} • Data Dragon {version}
                 </p>
               </section>
-              {s.skin_note && <p>{s.skin_note}</p>}
               {logView(100)}
             </>
           )}
-          {page === 6 && (
+          {page === 5 && (
             <Updates
               blocked={
                 live.online &&
@@ -751,7 +547,7 @@ function App() {
               }
             />
           )}
-          {page === 6 && (
+          {page === 5 && (
             <section>
               <div className="line">
                 Simulação de fases
@@ -789,7 +585,7 @@ function App() {
               </p>
             </section>
           )}
-          {(page === 3 || page === 6 || page === 0) && (
+          {(page === 2 || page === 5 || page === 0) && (
             <p className="warning">
               A LCU não tem suporte oficial. Automações podem violar as regras
               da Riot e resultar em penalidades.
