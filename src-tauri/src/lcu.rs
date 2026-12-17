@@ -26,6 +26,8 @@ pub struct State {
 }
 pub type Shared = Arc<Mutex<State>>;
 mod discovery;
+mod version;
+use version::parse as valid_version;
 type Result<T> = std::result::Result<T, String>;
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -63,10 +65,6 @@ fn scalar(body: &str) -> Option<String> {
             .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b)))
     .then_some(value)
 }
-fn valid_version(body: &str) -> Option<String> {
-    scalar(body).filter(|v| v.contains('.') && v.starts_with(|c: char| c.is_ascii_digit()))
-}
-
 fn transport_error(e: reqwest::Error) -> String {
     use std::error::Error;
     if e.is_timeout() {
@@ -186,7 +184,7 @@ pub async fn monitor(shared: Shared) {
             Some(p) => match std::fs::read_to_string(p.join("lockfile")) {
                 Ok(raw) => {
                     s.detected = true;
-                    run(&shared, &raw, &mut engine, &dir)
+                    run(&shared, &raw, &mut engine, &dir, &p)
                         .await
                         .err()
                         .unwrap_or_else(|| "Atualizando conexão".into())
@@ -232,7 +230,13 @@ async fn subscribe(port: u16, host: &str, auth: reqwest::header::HeaderValue) ->
     Some(ws)
 }
 
-async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Result<()> {
+async fn run(
+    shared: &Shared,
+    raw: &str,
+    engine: &mut Engine,
+    dir: &str,
+    installation: &std::path::Path,
+) -> Result<()> {
     let (port, key) = parse(raw).ok_or("Arquivo de conexão vazio ou incompatível")?;
     let mut auth: reqwest::header::HeaderValue =
         format!("Basic {}", STANDARD.encode(format!("riot:{key}")))
@@ -255,6 +259,7 @@ async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Resu
     let mut retry_ws = Instant::now();
     let mut retry_version = Instant::now();
     let mut version_issue = String::new();
+    let mut from_file = false;
     loop {
         let c = shared.lock().unwrap().config.clone();
         if shared.lock().unwrap().paused || c.folder != dir {
@@ -267,6 +272,12 @@ async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Resu
                     None => version_issue = "Formato de versão desconhecido".into(),
                 },
                 Err(e) => version_issue = e,
+            }
+            if version.is_empty() {
+                if let Some(build) = version::installed(installation) {
+                    version = build;
+                    from_file = true;
+                }
             }
             retry_version = Instant::now() + Duration::from_secs(15);
         }
@@ -286,6 +297,9 @@ async fn run(shared: &Shared, raw: &str, engine: &mut Engine, dir: &str) -> Resu
             },
             ..Default::default()
         };
+        if from_file {
+            s.diagnostic.push_str(" • versão do executável local")
+        }
         if ws.is_none() {
             s.diagnostic.push_str(" • monitoramento por HTTPS")
         }
