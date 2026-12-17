@@ -23,3 +23,7 @@ A entrega inicial cobre núcleo e interface com suporte experimental às etapas 
 O workflow manual Publicar Nexus assinado recebe o ID da compilação Windows da main e o conteúdo público do arquivo .exe.sig. Prepare .github/notes/VERSÃO.md antes de executá-lo. O job baixa o artefato original, verifica a assinatura com a chave pública e cria a release na revisão compilada. Nunca passe a chave privada em inputs do GitHub.
 
 Na 0.1.2, lcu/version.rs lê a versão da LCU ou metadados locais. Preserve o bloqueio de escrita sem revisão válida. O Tracker de skins separa solicitação e confirmação posterior, e os dados do jogador são relidos antes do PATCH. Nunca use a preferência salva como prova de posse. A janela de cromas deve permanecer independente do fluxo da galeria e da ampliação de imagem.
+
+## Publicação após cada atualização
+
+Para cada atualização do aplicativo, incremente a versão em src-tauri/Cargo.toml, src-tauri/Cargo.lock e src-tauri/tauri.conf.json, adicione .github/notes/VERSÃO.md e atualize o README. Após os testes, integre na main e acompanhe release.yml até a publicação assinada. Verifique a versão em releases/latest/download/latest.json, a assinatura, o EXE e o SHA256 publicado. Informe o resultado e o caminho Configurações → Verificar atualizações. Respeite pedidos explícitos para adiar a publicação.

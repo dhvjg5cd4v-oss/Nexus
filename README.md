@@ -1,4 +1,4 @@
-# Nexus 0.2.0
+# Nexus 0.2.1
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -65,7 +65,7 @@ Na migração para automações, o build TypeScript/Vite e os testes Rust passar
 O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/tauri.conf.json` corresponda à chave privada do segredo de repositório `NEXUS_SIGNING_KEY`. Use uma chave dedicada ao atualizador Tauri, gerada sem senha para este fluxo. Guarde um backup privado protegido fora do GitHub. Restrinja a edição de workflows a mantenedores de confiança.
 
 1. Atualize as versões em Cargo.toml, Cargo.lock e tauri.conf.json e escreva as notas em `.github/notes/VERSÃO.md`. Envie as alterações à main.
-2. Em **Actions → Compilar e publicar Nexus → Run workflow**, selecione a main. O acionamento é manual. Testes, compilação Windows, assinatura do EXE, validação do manifesto e publicação são automáticos.
+2. Ao enviar a nova versão de `src-tauri/tauri.conf.json` para a main, o fluxo **Compilar e publicar Nexus** inicia automaticamente. Acompanhe a execução em Actions. Para repetir uma tentativa que falhou, use **Run workflow** na main.
 3. Confira no lançamento o EXE, a assinatura, latest.json e SHA256SUMS.txt. A assinatura do atualizador não substitui o Authenticode. Uma troca de chave exige instalação manual pelos usuários da chave antiga.
 
 ## Publicação alternativa com assinatura local
@@ -74,8 +74,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.2.0 release/Nexus_0.2.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.2.1 release/Nexus_0.2.1_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.2.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.2.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

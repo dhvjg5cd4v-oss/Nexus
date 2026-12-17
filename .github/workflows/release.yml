@@ -1,5 +1,9 @@
 name: Compilar e publicar Nexus
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src-tauri/tauri.conf.json']
 permissions:
   contents: read
 concurrency:
@@ -7,8 +11,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows:
+  version:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "v$version" == "$latest" ]]; then
+            echo "Versão já publicada"
+            exit 0
+          fi
+          printf '%s\n' "$latest" "v$version" | sort -V -C
+          test -s ".github/notes/$version.md"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
