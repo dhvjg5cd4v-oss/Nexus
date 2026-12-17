@@ -1,0 +1,312 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useState, useEffect } from "react";
+import { Activity, Flame, PanelsTopLeft, Trophy } from "lucide-react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+type Kda = number[] | null;
+type Live = {
+  seconds: number;
+  champion: string;
+  level: number | null;
+  cs: number | null;
+  vision: number | null;
+  gold: number | null;
+  kda: Kda;
+};
+type Game = { champion: number; win: boolean; kda: Kda };
+type Queue = {
+  tier: string;
+  division: string;
+  lp: number | null;
+  delta: number | null;
+  wins: number | null;
+  losses: number | null;
+  games: Game[];
+  history_ok: boolean;
+  streak: number;
+  ongoing: boolean;
+  changes: number[];
+};
+export type Stats = {
+  name: string;
+  icon: number | null;
+  queues: Queue[];
+  live: Live | null;
+};
+export const compact = isTauri()
+  ? getCurrentWindow().label === "progress"
+  : new URLSearchParams(location.search).has("compact");
+const signed = (n: number | null) => (n == null ? "—" : (n > 0 ? "+" : "") + n);
+export function sample(playing: boolean): Stats {
+  const queue = (flex: boolean): Queue => ({
+    tier: flex ? "GOLD" : "DIAMOND",
+    division: "IV",
+    lp: flex ? 34 : 78,
+    delta: flex ? -16 : 42,
+    wins: flex ? 0 : 3,
+    losses: 1,
+    changes: flex ? [-16] : [22, 19, -20, 21],
+    history_ok: true,
+    streak: flex ? 0 : 4,
+    ongoing: false,
+    games: [103, 99, 103, 50, 99, 103, 103, 50, 99, 103].map((champion, i) => ({
+      champion,
+      win: flex ? i % 2 === 1 : ![4, 7, 9].includes(i),
+      kda: [10 - i, 3, 7 + i],
+    })),
+  });
+  return {
+    name: "Nexus#BR1",
+    icon: 29,
+    queues: [queue(false), queue(true)],
+    live: playing
+      ? {
+          champion: "Ahri",
+          seconds: 954,
+          level: 11,
+          cs: 126,
+          vision: 13,
+          gold: 824,
+          kda: [5, 2, 7],
+        }
+      : null,
+  };
+}
+export function LiveStats({ live }: { live: Live | null }) {
+  if (!live)
+    return <section>Partida em andamento · aguardando dados do jogo…</section>;
+  const clock =
+    Math.floor(live.seconds / 60) +
+    ":" +
+    String(live.seconds % 60).padStart(2, "0");
+  return (
+    <section className="match">
+      <h3>
+        <Activity size={17} /> {live.champion} · Nv. {live.level ?? "—"}
+        <time>{clock}</time>
+      </h3>
+      <div className="metrics">
+        {[
+          ["KDA", live.kda?.join("/")],
+          ["Tropas", live.cs],
+          [
+            "CS/min",
+            live.cs != null && live.seconds
+              ? ((live.cs * 60) / live.seconds).toFixed(1)
+              : null,
+          ],
+          ["Ouro atual", live.gold],
+          ["Visão", live.vision],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <small>{k}</small>
+            <b>{v ?? "—"}</b>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+const tiers: Record<string, string> = {
+  IRON: "Ferro",
+  BRONZE: "Bronze",
+  SILVER: "Prata",
+  GOLD: "Ouro",
+  PLATINUM: "Platina",
+  EMERALD: "Esmeralda",
+  DIAMOND: "Diamante",
+  MASTER: "Mestre",
+  GRANDMASTER: "Grão-Mestre",
+  CHALLENGER: "Desafiante",
+  NONE: "Sem classificação",
+  UNRANKED: "Sem classificação",
+};
+export function Progress({
+  stats,
+  playing,
+  online,
+  version,
+  champ,
+}: {
+  stats: Stats | null;
+  playing: boolean;
+  online: boolean;
+  version: string;
+  champ: (id: number) => { id: string; name: string } | undefined;
+}) {
+  const [index, choose] = useState(() =>
+      localStorage.getItem("progress.queue") === "1" ? 1 : 0,
+    ),
+    [error, setError] = useState(false);
+  useEffect(() => {
+    function sync(e: StorageEvent) {
+      if (e.key === "progress.queue") choose(e.newValue === "1" ? 1 : 0);
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  const q = stats?.queues[index],
+    n = q?.games.length || 0,
+    w = q?.games.filter((x) => x.win).length || 0;
+  const cdn = "https://ddragon.leagueoflegends.com/cdn/" + version + "/img/";
+  return (
+    <div className="progress">
+      <div className="tools">
+        {["Solo/Duo", "Flex"].map((queue, i) => (
+          <button
+            key={i}
+            aria-pressed={i === index}
+            className={i === index ? "active" : ""}
+            onClick={() => {
+              choose(i);
+              localStorage.setItem("progress.queue", String(i));
+            }}
+          >
+            {queue}
+          </button>
+        ))}
+        {!compact && (
+          <button
+            className="pop"
+            onClick={() =>
+              isTauri()
+                ? invoke("compact").catch(() => setError(true))
+                : window.open("?compact=1", "progress", "width=396,height=520")
+            }
+          >
+            <PanelsTopLeft size={17} />
+            Janela compacta
+          </button>
+        )}
+      </div>
+      {error && <p>Não foi possível abrir a janela.</p>}
+      {playing && <LiveStats live={stats?.live ?? null} />}
+      {!stats?.name || !q ? (
+        <section>
+          {online
+            ? "Aguardando perfil do jogador…"
+            : "Abra o League of Legends e entre na sua conta."}
+        </section>
+      ) : (
+        <>
+          <section className="player">
+            <div className="identity">
+              {stats.icon != null && version && (
+                <img
+                  alt=""
+                  src={cdn + "profileicon/" + stats.icon + ".png"}
+                  onError={(e) => (e.currentTarget.hidden = true)}
+                />
+              )}
+              <div>
+                <b>{stats.name}</b>
+                <small>
+                  <Trophy size={14} />
+                  {tiers[q.tier] || q.tier || "Elo indisponível"}{" "}
+                  {["IV", "III", "II", "I"].includes(q.division) &&
+                  !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier)
+                    ? q.division
+                    : ""}
+                </small>
+              </div>
+              <b>{q.lp ?? "—"} LP</b>
+            </div>
+            {q.lp != null &&
+              !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier) && (
+                <progress
+                  aria-label="Pontos na divisão"
+                  max={100}
+                  value={q.lp}
+                />
+              )}
+            <div className="metrics">
+              <div>
+                <small>Últimos {n || "jogos"}</small>
+                <b>{n ? w + "V · " + (n - w) + "D" : "—"}</b>
+              </div>
+              <div>
+                <small>Vitórias</small>
+                <b>{n ? Math.round((100 * w) / n) + "%" : "—"}</b>
+              </div>
+              <div>
+                <small>Winstreak</small>
+                <b>
+                  <Flame size={15} />
+                  {n ? q.streak + (q.ongoing ? "+" : "") : "—"}
+                </b>
+              </div>
+            </div>
+            <div className="record">
+              {q.games.map((g, i) => (
+                <span key={i} className={g.win ? "won" : "lost"}>
+                  {g.win ? "V" : "D"}
+                </span>
+              ))}
+            </div>
+            {!q.history_ok ? (
+              <small>Histórico parcial ou indisponível.</small>
+            ) : (
+              !n && (
+                <small>Nenhum jogo desta fila no histórico consultado.</small>
+              )
+            )}
+            <div className="line">
+              <span>Sessão</span>
+              <b>
+                {q.wins ?? "—"}V · {q.losses ?? "—"}D
+              </b>
+              <b>{signed(q.delta)} LP</b>
+            </div>
+          </section>
+          {!compact && (
+            <>
+              {!!q.changes.length && (
+                <section>
+                  <h3>Variações de LP</h3>
+                  <div className="tools">
+                    {q.changes.map((v, i) => (
+                      <b key={i} className={v > 0 ? "won" : "lost"}>
+                        {signed(v)}
+                      </b>
+                    ))}
+                  </div>
+                  <small>
+                    Entre leituras, da mais recente à mais antiga. Uma variação
+                    pode incluir mais de uma partida.
+                  </small>
+                </section>
+              )}
+              {!!n && (
+                <section>
+                  <h3>Partidas recentes</h3>
+                  <small>
+                    Mais recentes primeiro · abates / mortes / assistências
+                  </small>
+                  {q.games.map((g, i) => {
+                    const x = champ(g.champion);
+                    return (
+                      <div className="line result" key={i}>
+                        {x && (
+                          <img alt="" src={cdn + "champion/" + x.id + ".png"} />
+                        )}
+                        <b>{x?.name || "#" + g.champion}</b>
+                        <span className={g.win ? "won" : "lost"}>
+                          {g.win ? "Vitória" : "Derrota"}
+                        </span>
+                        <b>{g.kda?.join(" / ") ?? "—"}</b>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
+              <p>
+                Até 10 partidas da fila no histórico consultado. O sinal +
+                indica uma sequência que pode ser maior. A sessão começa na
+                primeira leitura desde a abertura do Nexus.
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
   LayoutGrid,
+  TrendingUp,
   Zap,
   Route,
   Activity,
@@ -18,11 +19,12 @@ import {
 } from "lucide-react";
 import "./style.css";
 import { Updates, appVersion } from "./Updates";
+import { Progress, LiveStats, sample, compact, type Stats } from "./Progress";
 import crest from "./crest.svg";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
-  pages = ["Dashboard", "Script", "Configurações"],
-  icons = [LayoutGrid, Route, Settings];
+  pages = ["Dashboard", "Script", "Progresso", "Configurações"],
+  icons = [LayoutGrid, Route, TrendingUp, Settings];
 const roles = {
   top: "Top",
   jungle: "Jungle",
@@ -98,6 +100,7 @@ async function get(url: string) {
   return r.json();
 }
 function App() {
+  const [stats, setStats] = useState<Stats | null>(null);
   const [page, go] = useState(0),
     [c, set] = useState<Config>(defaults),
     [live, status] = useState(initial),
@@ -115,6 +118,17 @@ function App() {
     [query, search] = useState(""),
     [role, route] = useState<keyof typeof roles | null>(null),
     [filter, show] = useState("");
+  useEffect(() => {
+    if (!compact) {
+      localStorage.setItem("progress.demoPhase", String(step));
+      return;
+    }
+    const sync = () =>
+      next(Number(localStorage.getItem("progress.demoPhase")) || 0);
+    sync();
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [step]);
   function nav(i: number) {
     go(i);
     search("");
@@ -126,6 +140,8 @@ function App() {
     async function sync(first = false) {
       try {
         const res = await invoke<{
+          progress: Stats;
+          paused: boolean;
           config: Config;
           status: typeof initial;
           logs: Logs;
@@ -135,6 +151,8 @@ function App() {
           loaded(true);
         }
         status(res.status);
+        setStats(res.progress);
+        if (compact) simulate(res.paused);
         history(res.logs);
       } catch {
         fail("Não foi possível ler o estado local.");
@@ -144,15 +162,17 @@ function App() {
     const timer = setInterval(() => {
       if (!document.hidden) sync();
     }, 2000);
-    isEnabled()
-      .then(boot)
-      .catch(() => fail("Inicialização indisponível"));
+    if (!compact)
+      isEnabled()
+        .then(boot)
+        .catch(() => fail("Inicialização indisponível"));
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     get(cdn + "/api/versions.json")
       .then(async ([v]) => {
         patch(v);
+        if (compact) return;
         const data = await get(cdn + "/cdn/" + v + "/data/pt_BR/champion.json");
         list(
           Object.values<Champ>(data.data).sort((a, b) =>
@@ -252,6 +272,25 @@ function App() {
       </section>
     );
   }
+  const playing = s.phase === "InProgress";
+  const data = sim ? sample(playing) : stats;
+  const panel = (
+    <Progress
+      stats={data}
+      playing={playing}
+      online={sim || s.online}
+      version={version}
+      champ={champ}
+    />
+  );
+  if (compact)
+    return (
+      <div className="compact">
+        {sim && <p className="notice">Simulação</p>}
+        {error && <p>{error}</p>}
+        {panel}
+      </div>
+    );
   return (
     <>
       <aside>
@@ -332,6 +371,7 @@ function App() {
           )}
           {page === 0 && (
             <>
+              {playing && <LiveStats live={data?.live ?? null} />}
               <article>
                 <label>FASE ATUAL</label>
                 <h1>
@@ -578,7 +618,8 @@ function App() {
               </section>
             </div>
           )}
-          {page === 2 && (
+          {page === 2 && panel}
+          {page === 3 && (
             <Updates
               blocked={
                 live.online &&
@@ -586,7 +627,7 @@ function App() {
               }
             />
           )}
-          {page === 2 && (
+          {page === 3 && (
             <section>
               <div className="line">
                 Simulação de fases

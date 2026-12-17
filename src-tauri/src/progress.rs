@@ -1,0 +1,202 @@
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+
+pub const QUEUES: [(u64, &str); 2] = [(420, "RANKED_SOLO_5x5"), (440, "RANKED_FLEX_SR")];
+
+#[derive(Default, Serialize)]
+pub struct Progress {
+    pub name: String,
+    pub icon: Option<u64>,
+    pub queues: Vec<Queue>,
+    pub live: Option<Live>,
+}
+#[derive(Serialize)]
+pub struct Queue {
+    pub tier: String,
+    pub division: String,
+    pub lp: Option<i64>,
+    pub delta: Option<i64>,
+    pub wins: Option<u64>,
+    pub losses: Option<u64>,
+    pub games: Vec<Game>,
+    pub streak: usize,
+    pub ongoing: bool,
+    pub history_ok: bool,
+    pub changes: Vec<i64>,
+}
+#[derive(Serialize)]
+pub struct Game {
+    pub champion: u64,
+    pub win: bool,
+    pub kda: Option<[u64; 3]>,
+}
+#[derive(Serialize)]
+pub struct Live {
+    pub champion: String,
+    pub seconds: u64,
+    pub level: Option<u64>,
+    pub gold: Option<u64>,
+    pub cs: Option<u64>,
+    pub vision: Option<u64>,
+    pub kda: Option<[u64; 3]>,
+}
+fn kda(v: &Value) -> Option<[u64; 3]> {
+    Some([
+        v["kills"].as_u64()?,
+        v["deaths"].as_u64()?,
+        v["assists"].as_u64()?,
+    ])
+}
+pub fn live(v: &Value) -> Option<Live> {
+    let a = &v["activePlayer"];
+    let players = v["allPlayers"].as_array()?;
+    let key = if a["riotId"].as_str().is_some_and(|s| !s.is_empty())
+        && players.iter().any(|p| p["riotId"].is_string())
+    {
+        "riotId"
+    } else {
+        "summonerName"
+    };
+    let id = a[key].as_str().filter(|s| !s.is_empty())?;
+    let mut matches = players.iter().filter(|p| p[key] == id);
+    let p = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let s = &p["scores"];
+    Some(Live {
+        champion: p["championName"].as_str()?.into(),
+        seconds: v["gameData"]["gameTime"].as_f64()?.max(0.) as u64,
+        level: p["level"].as_u64(),
+        gold: a["currentGold"].as_f64().map(|x| x as u64),
+        cs: s["creepScore"].as_u64(),
+        vision: s["wardScore"].as_f64().map(|x| x as u64),
+        kda: kda(s),
+    })
+}
+
+fn game(g: &Value, me: &Value) -> Option<Game> {
+    let players = g["participants"].as_array()?;
+    let identities = g["participantIdentities"].as_array();
+    let p = if players.len() == 1 && identities.is_none_or(|i| i.is_empty()) {
+        players.first()?
+    } else {
+        let who = identities?.iter().find(|i| {
+            let p = &i["player"];
+            if p["puuid"].as_str().is_some_and(|s| !s.is_empty()) {
+                p["puuid"] == me["puuid"]
+            } else {
+                p["summonerId"].as_u64().is_some_and(|id| id > 0)
+                    && p["summonerId"] == me["summonerId"]
+            }
+        })?;
+        let id = who["participantId"].as_u64()?;
+        players.iter().find(|p| p["participantId"] == id)?
+    };
+    let stats = &p["stats"];
+    Some(Game {
+        champion: p["championId"].as_u64()?,
+        win: stats["win"].as_bool()?,
+        kda: kda(stats),
+    })
+}
+pub(crate) fn points(tier: &str, division: &str, lp: i64) -> Option<i64> {
+    if matches!(tier, "MASTER" | "GRANDMASTER" | "CHALLENGER") {
+        return Some(2800 + lp);
+    }
+    let tier = [
+        "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
+    ]
+    .iter()
+    .position(|x| *x == tier)?;
+    let div = ["IV", "III", "II", "I"]
+        .iter()
+        .position(|x| *x == division)?;
+    Some((tier * 400 + div * 100) as i64 + lp)
+}
+#[derive(Default)]
+pub struct Session(HashMap<(String, u64), [Option<i64>; 3]>);
+impl Session {
+    pub fn build(
+        &mut self,
+        me: &Value,
+        rank: &Value,
+        history: Option<&[Value]>,
+    ) -> Option<Progress> {
+        let account = me["puuid"].as_str().filter(|s| !s.is_empty())?;
+        let mut name = me["gameName"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| me["displayName"].as_str())?
+            .to_owned();
+        if let Some(tag) = me["tagLine"].as_str().filter(|s| !s.is_empty()) {
+            name.push('#');
+            name.push_str(tag);
+        }
+        let mut result = Progress {
+            name,
+            icon: me["profileIconId"].as_u64(),
+            ..Default::default()
+        };
+        for (qid, key) in QUEUES {
+            let r = rank["queueMap"]
+                .get(key)
+                .or_else(|| {
+                    rank["queues"]
+                        .as_array()?
+                        .iter()
+                        .find(|q| q["queueType"] == key)
+                })
+                .unwrap_or(&Value::Null);
+            let tier = r["tier"].as_str().unwrap_or("");
+            let div = r["division"]
+                .as_str()
+                .or_else(|| r["rank"].as_str())
+                .unwrap_or("");
+            let lp = r["leaguePoints"].as_i64().filter(|x| {
+                (0..=100000).contains(x) && !tier.is_empty() && tier != "NONE" && tier != "UNRANKED"
+            });
+            let start = self.0.entry((account.into(), qid)).or_default();
+            let delta = lp
+                .and_then(|n| points(tier, div, n))
+                .map(|p| p - *start[0].get_or_insert(p));
+            let mut count = |key: &str, index: usize| {
+                let n = r[key].as_i64().filter(|n| *n >= 0)?;
+                u64::try_from(n - *start[index].get_or_insert(n)).ok()
+            };
+            let mut games = Vec::new();
+            let mut history_ok = history.is_some();
+            for g in history.unwrap_or_default().iter().filter(|g| {
+                g["queueId"] == qid
+                    && g["endOfGameResult"] != "Abort_AntiCheatExit"
+                    && g["endOfGameResult"] != "Abort_TooFewPlayers"
+                    && g["endOfGameResult"] != "Remake"
+            }) {
+                if let Some(row) = game(g, me) {
+                    games.push(row)
+                } else {
+                    history_ok = false;
+                    break;
+                }
+            }
+            let streak = games.iter().take_while(|g| g.win).count();
+            let ongoing = streak > 0 && streak == games.len();
+            games.truncate(10);
+            result.queues.push(Queue {
+                tier: tier.into(),
+                division: div.into(),
+                lp,
+                delta,
+                wins: count("wins", 1),
+                losses: count("losses", 2),
+                games,
+                streak,
+                ongoing,
+                history_ok,
+                changes: vec![],
+            });
+        }
+        Some(result)
+    }
+}

@@ -1,4 +1,4 @@
-# Nexus 0.2.2
+# Nexus 0.3.0
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -33,6 +33,16 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 4. Ative cada função no **Dashboard** e revise a versão do cliente antes de liberar ações. A instalação nova começa com tudo desligado. A migração mantém rotas e Auto Accept. As antigas opções de escolha e confirmação são ignoradas.
 5. Fechar a janela envia para a bandeja. Use o menu da bandeja para reabrir ou sair. A inicialização com o Windows é opcional.
 
+## Progresso e partida em andamento
+
+Selecione Solo/Duo ou Flex em **Progresso**. A janela compacta compartilha essa escolha e fica acima de janelas comuns. Tela cheia exclusiva pode ocultá-la. A seção ao vivo acompanha a partida atual independentemente do filtro do histórico.
+
+O perfil e o elo usam GET em /lol-summoner/v1/current-summoner e /lol-ranked/v1/current-ranked-stats. O histórico usa /lol-match-history/v1/products/lol/{current-summoner ou PUUID}/matches em até três páginas. O painel mostra até dez partidas da fila. O sinal + marca o limite inferior da sequência quando todas as partidas disponíveis são vitórias. O resultado depende da cobertura e do atraso do histórico local.
+
+A sessão compara os contadores e os pontos desde a primeira leitura válida por conta e fila após abrir o Nexus. O saldo considera 100 LP por divisão até Mestre. Reinícios de temporada podem distorcer o saldo. O SQLite guarda o PUUID, fila e até 11 pontuações diferentes consecutivas por conta e fila. Cada variação pode cobrir várias partidas. O perfil e o placar ao vivo ficam em memória.
+
+Durante InProgress, o Nexus consulta por HTTPS a Live Client Data API local na porta 2999 em /liveclientdata/allgamedata, com cliente separado sem credenciais da LCU. Somente os dados do jogador ativo são exibidos. Sem identificação única ou conexão válida, o painel aguarda dados. A consulta é independente da seleção de campeões.
+
 ## Comportamento
 
 - **Auto Accept** aceita uma partida pendente após o atraso configurado de 0 a 10.000 ms, uma vez por fase observada.
@@ -52,10 +62,12 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riotgames.com/docs/lol/riotgames.pem) e eventos WebSocket quando disponíveis. As credenciais ficam no Rust. O catálogo consulta Data Dragon para versões, nomes e retratos. A pasta local do aplicativo contém nexus.db com configurações e até 300 eventos.
 
 - GET em /lol-patch/v1/game-version, /lol-gameflow/v1/gameflow-phase, /lol-matchmaking/v1/ready-check e /lol-champ-select/v1/{session,pickable-champion-ids,bannable-champion-ids}.
-- Se a lista principal de banimentos estiver vazia ou retornar HTTP 404, o monitor consulta /lol-lobby-team-builder/champ-select/v1/bannable-champion-ids. Só IDs positivos são elegíveis. Consulte os eventos de Auto Ban no Dashboard para identificar bloqueios ou recusas.
+- Se a lista principal de banimentos estiver vazia ou retornar HTTP 404, o monitor consulta /lol-lobby-team-builder/champ-select/v1/bannable-champion-ids. Se ambas as listas estiverem vazias ou ausentes, consulta /lol-champ-select/v1/all-grid-champions e verifica bloqueios, seleções e intenções. Só IDs positivos são elegíveis. Consulte os eventos de Auto Ban no Dashboard para identificar bloqueios ou recusas.
 - POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/actions/{id}.
 
 ## Estado da validação
+
+Na 0.3.0, testes sintéticos exercitam dados de conta, sequência, promoção, KDA ao vivo, armazenamento e a grade de banimentos. A interface de progresso foi testada no Chromium com dados simulados. A validação das APIs no cliente real continua pendente.
 
 Na 0.2.2, testes sintéticos cobrem listas com IDs negativos e a sequência de pré-pick, banimento e escolha. A correção do Auto Ban ainda precisa de confirmação no cliente real.
 
@@ -77,8 +89,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.2.2 release/Nexus_0.2.2_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.3.0 release/Nexus_0.3.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.2.2. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.3.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

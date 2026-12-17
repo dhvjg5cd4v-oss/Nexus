@@ -13,7 +13,7 @@ use tauri::{
 fn snapshot(state: tauri::State<Shared>) -> Result<serde_json::Value, String> {
     let app = state.lock().unwrap();
     Ok(
-        serde_json::json!({"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
+        serde_json::json!({"progress":app.progress,"paused":app.paused,"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
     )
 }
 #[tauri::command]
@@ -27,6 +27,28 @@ fn save(state: tauri::State<Shared>, config: Config) -> Result<(), String> {
 fn pause(state: tauri::State<Shared>, value: bool) {
     let mut app = state.lock().unwrap();
     app.paused = value;
+}
+#[tauri::command]
+async fn compact(app: tauri::AppHandle) -> Result<(), String> {
+    let window = match app.get_webview_window("progress") {
+        Some(window) => window,
+        None => tauri::WebviewWindowBuilder::new(
+            &app,
+            "progress",
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Nexus • Progresso")
+        .inner_size(396., 520.)
+        .min_inner_size(340., 320.)
+        .always_on_top(true)
+        .build()
+        .map_err(|_| "Falha ao criar a janela")?,
+    };
+    window
+        .show()
+        .and_then(|_| window.unminimize())
+        .and_then(|_| window.set_focus())
+        .map_err(|_| "Falha ao exibir a janela".into())
 }
 pub fn start() {
     tauri::Builder::default()
@@ -42,6 +64,7 @@ pub fn start() {
                 config,
                 db,
                 status: Default::default(),
+                progress: Default::default(),
             }));
             app.manage(shared.clone());
             tauri::async_runtime::spawn(monitor(shared));
@@ -68,12 +91,12 @@ pub fn start() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.hide().is_ok() {
+                if window.label() == "main" && window.hide().is_ok() {
                     api.prevent_close()
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, save, pause])
+        .invoke_handler(tauri::generate_handler![snapshot, save, pause, compact])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar Nexus")
 }

@@ -46,6 +46,7 @@ fn monitor_can_run_on_tokio_workers() {
         db: Store::open(":memory:".as_ref()).unwrap(),
         config: Config::default(),
         status: Default::default(),
+        progress: Default::default(),
     }))));
 }
 
@@ -183,5 +184,29 @@ fn separate_ban_phase_respects_manual_actions_and_turn() {
         assert!(engine.draft(&c, &s, &[50]).is_none());
         s["actions"][0][0]["championId"] = json!(0);
         assert!(engine.draft(&c, &s, &[50]).is_some());
+    }
+}
+
+#[test]
+fn empty_ban_lists_use_only_confirmed_grid_candidates() {
+    let (c, mut s) = fixture();
+    s["actions"][0][0]["type"] = json!("ban");
+    let row = json!({"id":50,"disabled":false,"selectionStatus":{"isBanned":false,"pickedByOtherOrBanned":false,"pickIntented":false,"selectedByMe":false,"banIntented":false}});
+    let mut backup = row.clone();
+    backup["id"] = json!(11);
+    for key in [
+        "isBanned",
+        "pickIntented",
+        "banIntented",
+        "selectedByMe",
+        "pickedByOtherOrBanned",
+    ] {
+        let mut blocked = row.clone();
+        blocked["selectionStatus"][key] = json!(true);
+        let ids = nexus::automation::grid_bans(&json!([blocked,backup,{"id":22}]));
+        assert_eq!(
+            Engine::default().draft(&c, &s, &ids).unwrap().1["championId"],
+            11
+        );
     }
 }

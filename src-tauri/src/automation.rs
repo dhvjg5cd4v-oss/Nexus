@@ -120,3 +120,28 @@ pub fn turn(c: &Config, s: &Value) -> Option<(u64, u64, Kind, u32)> {
     }
     None
 }
+
+// Use the current selection grid when neither ban-list endpoint has candidates.
+pub fn grid_bans(grid: &Value) -> Vec<u32> {
+    grid.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let status = &row["selectionStatus"];
+            if row["disabled"] != false
+                || [
+                    "isBanned",
+                    "pickedByOtherOrBanned",
+                    "pickIntented",
+                    "selectedByMe",
+                    "banIntented",
+                ]
+                .iter()
+                .any(|k| status[*k] != false)
+            {
+                return None;
+            }
+            champ_id(&row["id"]).filter(|id| *id > 0)
+        })
+        .collect()
+}

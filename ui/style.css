@@ -440,3 +440,118 @@ aside h2 img {
     font-size: 12px;
   }
 }
+.progress > .tools {
+  margin-bottom: 16px;
+}
+.pop,
+.identity > b,
+.match time,
+.result span {
+  margin-left: auto;
+}
+.identity,
+.metrics,
+.record,
+.identity small,
+.metrics b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.identity {
+  gap: 14px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+  margin-bottom: 14px;
+}
+.identity img {
+  width: 54px;
+  border-radius: 50%;
+  border: 2px solid #467678;
+}
+.identity > b,
+.metrics svg,
+.identity svg {
+  color: var(--mint);
+  flex: none;
+}
+.player {
+  background: linear-gradient(115deg, #142d33, #131923 72%);
+}
+.player progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--mint);
+}
+.metrics {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.metrics b {
+  font-size: 19px;
+}
+.record {
+  gap: 5px;
+  margin: 18px 0;
+}
+.record span,
+.progress .tools b,
+.result span {
+  flex: 1;
+  text-align: center;
+  border-radius: 6px;
+  font-weight: 650;
+  padding: 6px;
+}
+.result span {
+  flex: none;
+}
+.result img {
+  width: 36px;
+}
+.result b:last-child {
+  min-width: 92px;
+  text-align: right;
+}
+.won {
+  color: #84efce;
+  background: #17433d;
+}
+.lost {
+  color: #ffaaaa;
+  background: #492935;
+}
+.match {
+  border-color: #275c56;
+}
+.match time {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.compact {
+  padding: 12px;
+}
+.compact section {
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.compact .identity,
+.compact .metrics b {
+  font-size: 15px;
+}
+.compact .identity img {
+  width: 38px;
+}
+.compact .record span {
+  padding: 4px 1px;
+}
+.compact .metrics {
+  gap: 5px;
+}
+.compact .metrics small {
+  font-size: 11px;
+}
+.compact .tools {
+  margin-bottom: 10px;
+}

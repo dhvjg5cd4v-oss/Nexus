@@ -21,9 +21,11 @@ pub struct State {
     pub db: Store,
     pub config: Config,
     pub status: Status,
+    pub progress: crate::progress::Progress,
 }
 pub type Shared = Arc<Mutex<State>>;
 mod discovery;
+mod stats;
 mod version;
 use version::parse as valid_version;
 type Result<T> = std::result::Result<T, String>;
@@ -172,6 +174,7 @@ fn publish(shared: &Shared, s: Status) {
 }
 pub async fn monitor(shared: Shared) {
     let mut engine = Engine::default();
+    let mut session = crate::progress::Session::default();
     loop {
         if shared.lock().unwrap().paused {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -189,7 +192,7 @@ pub async fn monitor(shared: Shared) {
             Some(p) => match std::fs::read_to_string(p.join("lockfile")) {
                 Ok(raw) => {
                     s.detected = true;
-                    run(&shared, &raw, &mut engine, &dir, &p)
+                    run(&shared, &raw, &mut engine, &dir, &p, &mut session)
                         .await
                         .err()
                         .unwrap_or_else(|| "Atualizando conexão".into())
@@ -203,6 +206,7 @@ pub async fn monitor(shared: Shared) {
                 Err(_) => "Sem acesso ao arquivo de conexão. Confira as permissões da pasta".into(),
             },
         };
+        shared.lock().unwrap().progress = Default::default();
         publish(&shared, s);
         tokio::time::sleep(Duration::from_secs(4)).await
     }
@@ -240,6 +244,7 @@ async fn run(
     engine: &mut Engine,
     dir: &str,
     installation: &std::path::Path,
+    session: &mut crate::progress::Session,
 ) -> Result<()> {
     let (port, key) = parse(raw).ok_or("Arquivo de conexão vazio ou incompatível")?;
     let mut auth: reqwest::header::HeaderValue =
@@ -258,143 +263,152 @@ async fn run(
         }
         Err(e) => return Err(e),
     };
-    let mut version = String::new();
-    let mut last_pick = None;
-    let mut ws = None;
-    let mut retry_ws = Instant::now();
-    let mut retry_version = Instant::now();
-    let mut version_issue = String::new();
-    let mut from_file = false;
-    loop {
-        let c = shared.lock().unwrap().config.clone();
-        if shared.lock().unwrap().paused || c.folder != dir {
-            return Ok(());
-        }
-        if version.is_empty() && Instant::now() >= retry_version {
-            match client.read(VERSION).await {
-                Ok(body) => match valid_version(&body) {
-                    Some(v) => version = v,
-                    None => version_issue = "Formato de versão desconhecido".into(),
-                },
-                Err(e) => version_issue = e,
+    let monitor = async {
+        let mut version = String::new();
+        let mut last_pick = None;
+        let mut ws = None;
+        let mut retry_ws = Instant::now();
+        let mut retry_version = Instant::now();
+        let mut version_issue = String::new();
+        let mut from_file = false;
+        loop {
+            let c = shared.lock().unwrap().config.clone();
+            if shared.lock().unwrap().paused || c.folder != dir {
+                return Ok(());
             }
-            if version.is_empty() {
-                if let Some(build) = version::installed(installation) {
-                    version = build;
-                    from_file = true;
+            if version.is_empty() && Instant::now() >= retry_version {
+                match client.read(VERSION).await {
+                    Ok(body) => match valid_version(&body) {
+                        Some(v) => version = v,
+                        None => version_issue = "Formato de versão desconhecido".into(),
+                    },
+                    Err(e) => version_issue = e,
+                }
+                if version.is_empty() {
+                    if let Some(build) = version::installed(installation) {
+                        version = build;
+                        from_file = true;
+                    }
+                }
+                retry_version = Instant::now() + Duration::from_secs(15);
+            }
+            let allowed = !version.is_empty() && c.reviewed == version;
+            let mut s = Status {
+                installed: true,
+                detected: true,
+                online: true,
+                version: version.clone(),
+                phase: phase.clone(),
+                diagnostic: if version.is_empty() {
+                    format!("Somente leitura • versão indisponível • {version_issue}")
+                } else if !allowed {
+                    "Versão pendente de revisão".into()
+                } else {
+                    "LCU conectada".into()
+                },
+                ..Default::default()
+            };
+            if from_file {
+                s.diagnostic.push_str(" • versão do executável local")
+            }
+            if ws.is_none() {
+                s.diagnostic.push_str(" • monitoramento por HTTPS")
+            }
+            let pending = allowed
+                && c.accept
+                && phase == "ReadyCheck"
+                && client
+                    .get("/lol-matchmaking/v1/ready-check")
+                    .await
+                    .is_some_and(|v| v["playerResponse"] == "None" && v["state"] == "InProgress");
+            let mut command = None;
+            let mut is_ban = false;
+            if allowed && engine.accept(&c, &phase, pending, Instant::now()) {
+                command = Some((ACCEPT.into(), Value::Null))
+            }
+            if phase == "ChampSelect" {
+                if let Some((kind, cmd)) = draft(&client, engine, &c, &mut s, allowed).await {
+                    is_ban = kind == Kind::Ban;
+                    command = Some(cmd);
+                }
+                if s.game.is_some() {
+                    last_pick = Some((s.champion, s.role.clone()));
+                }
+            } else if matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect") {
+                if let Some((champ, role)) = &last_pick {
+                    s.champion = *champ;
+                    s.role = role.clone();
+                }
+            } else {
+                last_pick = None;
+            }
+            if let Some((path, data)) = command {
+                let valid = {
+                    let state = shared.lock().unwrap();
+                    !state.paused && state.config == c && allowed
+                };
+                if valid {
+                    let label = if is_ban {
+                        format!("Auto Ban · campeão #{}", data["championId"])
+                    } else {
+                        path.clone()
+                    };
+                    let result = client.write(&path, data).await;
+                    let _ = shared.lock().unwrap().db.log(&format!(
+                        "{} · {}",
+                        label,
+                        result.err().unwrap_or_else(|| "aceito".into())
+                    ));
                 }
             }
-            retry_version = Instant::now() + Duration::from_secs(15);
-        }
-        let allowed = !version.is_empty() && c.reviewed == version;
-        let mut s = Status {
-            installed: true,
-            detected: true,
-            online: true,
-            version: version.clone(),
-            phase: phase.clone(),
-            diagnostic: if version.is_empty() {
-                format!("Somente leitura • versão indisponível • {version_issue}")
-            } else if !allowed {
-                "Versão pendente de revisão".into()
-            } else {
-                "LCU conectada".into()
-            },
-            ..Default::default()
-        };
-        if from_file {
-            s.diagnostic.push_str(" • versão do executável local")
-        }
-        if ws.is_none() {
-            s.diagnostic.push_str(" • monitoramento por HTTPS")
-        }
-        let pending = allowed
-            && c.accept
-            && phase == "ReadyCheck"
-            && client
-                .get("/lol-matchmaking/v1/ready-check")
-                .await
-                .is_some_and(|v| v["playerResponse"] == "None" && v["state"] == "InProgress");
-        let mut command = None;
-        let mut is_ban = false;
-        if allowed && engine.accept(&c, &phase, pending, Instant::now()) {
-            command = Some((ACCEPT.into(), Value::Null))
-        }
-        if phase == "ChampSelect" {
-            if let Some((kind, cmd)) = draft(&client, engine, &c, &mut s, allowed).await {
-                is_ban = kind == Kind::Ban;
-                command = Some(cmd);
-            }
-            if s.game.is_some() {
-                last_pick = Some((s.champion, s.role.clone()));
-            }
-        } else if matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect") {
-            if let Some((champ, role)) = &last_pick {
-                s.champion = *champ;
-                s.role = role.clone();
-            }
-        } else {
-            last_pick = None;
-        }
-        if let Some((path, data)) = command {
-            let valid = {
-                let state = shared.lock().unwrap();
-                !state.paused && state.config == c && allowed
-            };
-            if valid {
-                let label = if is_ban {
-                    format!("Auto Ban · campeão #{}", data["championId"])
-                } else {
-                    path.clone()
-                };
-                let result = client.write(&path, data).await;
-                let _ = shared.lock().unwrap().db.log(&format!(
-                    "{} · {}",
-                    label,
-                    result.err().unwrap_or_else(|| "aceito".into())
-                ));
-            }
-        }
-        publish(shared, s);
-        if ws.is_none()
-            && Instant::now() >= retry_ws
-            && phase != "ReadyCheck"
-            && phase != "ChampSelect"
-        {
-            ws = tokio::time::timeout(Duration::from_secs(2), subscribe(port, host, auth.clone()))
+            publish(shared, s);
+            if ws.is_none()
+                && Instant::now() >= retry_ws
+                && phase != "ReadyCheck"
+                && phase != "ChampSelect"
+            {
+                ws = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    subscribe(port, host, auth.clone()),
+                )
                 .await
                 .ok()
                 .flatten();
-            retry_ws = Instant::now() + Duration::from_secs(30);
-            if ws.is_some() {
-                phase = client.phase().await?;
-                continue;
-            }
-        }
-        let ms = match phase.as_str() {
-            "ReadyCheck" => 250,
-            "ChampSelect" => 1200,
-            "Matchmaking" => 1500,
-            _ if ws.is_none() => 3000,
-            _ => 15000,
-        };
-        if let Some(socket) = ws.as_mut() {
-            let deadline = tokio::time::sleep(Duration::from_millis(ms));
-            tokio::pin!(deadline);
-            loop {
-                tokio::select! {
-                    _=&mut deadline=>break,
-                    msg=socket.next()=>match msg{
-                        None|Some(Err(_))|Some(Ok(Message::Close(_)))=>{ws=None;break},
-                        Some(Ok(Message::Text(t))) if t.contains("gameflow-phase")||t.contains("champ-select/v1/session")||t.contains("ready-check")=>{tokio::time::sleep(Duration::from_millis(120)).await;break},
-                        _=>{}
-                    }
+                retry_ws = Instant::now() + Duration::from_secs(30);
+                if ws.is_some() {
+                    phase = client.phase().await?;
+                    continue;
                 }
             }
-        } else {
-            tokio::time::sleep(Duration::from_millis(ms)).await
+            let ms = match phase.as_str() {
+                "ReadyCheck" => 250,
+                "ChampSelect" => 1200,
+                "Matchmaking" => 1500,
+                _ if ws.is_none() => 3000,
+                _ => 15000,
+            };
+            if let Some(socket) = ws.as_mut() {
+                let deadline = tokio::time::sleep(Duration::from_millis(ms));
+                tokio::pin!(deadline);
+                loop {
+                    tokio::select! {
+                        _=&mut deadline=>break,
+                        msg=socket.next()=>match msg{
+                            None|Some(Err(_))|Some(Ok(Message::Close(_)))=>{ws=None;break},
+                            Some(Ok(Message::Text(t))) if t.contains("gameflow-phase")||t.contains("champ-select/v1/session")||t.contains("ready-check")=>{tokio::time::sleep(Duration::from_millis(120)).await;break},
+                            _=>{}
+                        }
+                    }
+                }
+            } else {
+                tokio::time::sleep(Duration::from_millis(ms)).await
+            }
+            phase = client.phase().await?;
         }
-        phase = client.phase().await?;
+    };
+    tokio::select! {
+        _=stats::poll(&client,shared,session)=>Ok(()),
+        result=monitor=>result,
     }
 }
 
@@ -415,21 +429,26 @@ async fn draft(
         return None;
     }
     let Some(current) = turn(c, &session) else {
-        if c.auto_ban
-            && session["actions"]
+        if c.auto_ban {
+            if let Some(action) = session["actions"]
                 .as_array()?
                 .iter()
                 .filter_map(Value::as_array)
                 .flatten()
-                .any(|a| {
+                .find(|a| {
                     a["actorCellId"] == me["cellId"]
                         && a["type"] == "ban"
                         && a["completed"] == false
                         && a["isInProgress"] == true
                 })
-        {
-            s.diagnostic
-                .push_str(" • Auto Ban · seleção já iniciada ou fase incompatível");
+            {
+                s.diagnostic
+                    .push_str(if action["championId"].as_i64().is_some_and(|id| id != 0) {
+                        " • Auto Ban · seleção já iniciada"
+                    } else {
+                        " • Auto Ban · fase incompatível ou dados incompletos"
+                    });
+            }
         }
         return None;
     };
@@ -494,9 +513,19 @@ async fn ban_ids(client: &Client) -> Result<Vec<u32>> {
             return Ok(ids);
         }
     }
-    let ids = parse_bans(&client.read(ALTERNATE).await?)?;
+    if let Some(body) = client.read_optional(ALTERNATE).await? {
+        let ids = parse_bans(&body)?;
+        if !ids.is_empty() {
+            return Ok(ids);
+        }
+    }
+    let grid = client
+        .get("/lol-champ-select/v1/all-grid-champions")
+        .await
+        .ok_or("grade de campeões indisponível")?;
+    let ids = crate::automation::grid_bans(&grid);
     if ids.is_empty() {
-        return Err("cliente sem opções de banimento".into());
+        return Err("nenhuma opção válida na grade do cliente".into());
     }
     Ok(ids)
 }
