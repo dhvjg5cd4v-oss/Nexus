@@ -12,6 +12,8 @@ import {
   Settings,
   Star,
   ChevronRight,
+  Palette,
+  X,
   ArrowUp,
   Trash2,
   Radio,
@@ -108,6 +110,7 @@ function App() {
     [error, fail] = useState(""),
     [start, boot] = useState(false),
     [ready, loaded] = useState(!desktop);
+  const [palette, openPalette] = useState<Skin | null>(null);
   const [sim, simulate] = useState(!desktop),
     [step, next] = useState(0),
     [events, record] = useState<Logs>([]),
@@ -269,14 +272,16 @@ function App() {
       </button>
     );
   }
-  function item(x: Skin) {
+  function item(x: Skin, parent?: Skin) {
     return (
       <div key={x.id} className="skinRow">
         <Artwork key={x.id} skin={x} alias={champ(target)?.id} />
         <span>
           {x.colors && <i style={{ background: x.colors[0] }} />}
-          {x.name}
-          <small>#{x.id}</small>
+          {parent && x.name.startsWith(parent.name + " (")
+            ? x.name.slice(parent.name.length + 2, -1)
+            : x.name}
+          {!parent && <small>#{x.id}</small>}
         </span>
         <div className="tools">
           {favorite(x)}
@@ -526,28 +531,80 @@ function App() {
               {cache[target] && (
                 <div className="gallery">
                   {cache[target].map((x) => {
-                    const group = [x, ...(x.chromas || [])].filter(
+                    const variations = x.chromas || [];
+                    const visible = [x, ...variations].filter(
                       (y) =>
                         match(y.name) &&
                         (filter !== "Favoritos" || c.favorites.includes(y.id)),
                     );
+                    if (
+                      !visible.length ||
+                      (filter === "Com cromas" && !variations.length)
+                    )
+                      return null;
+                    const chosen = variations.find(
+                      (y) => y.id === c.preferred[target],
+                    );
                     return (
-                      group.length > 0 &&
-                      (filter !== "Com cromas" || !!x.chromas?.length) && (
-                        <section className="skinCard" key={x.id}>
-                          {item(group[0])}
-                          {group.length > 1 && (
-                            <details>
-                              <summary>
-                                Mais {group.length - 1} variações
-                              </summary>
-                              {group.slice(1).map(item)}
-                            </details>
-                          )}
-                        </section>
-                      )
+                      <section className="skinCard" key={x.id}>
+                        {item(visible[0])}
+                        {variations.length > 0 && (
+                          <button
+                            className="paletteButton"
+                            onClick={() => openPalette(x)}
+                            aria-label={"Abrir cromas de " + x.name}
+                          >
+                            <Palette size={14} />
+                            {variations.length}{" "}
+                            {variations.length === 1 ? "croma" : "cromas"}
+                            {chosen && (
+                              <i
+                                title={chosen.name}
+                                style={{ background: chosen.colors?.[0] }}
+                              />
+                            )}
+                            <ChevronRight size={14} />
+                          </button>
+                        )}
+                      </section>
                     );
                   })}
+                  {palette && (
+                    <dialog
+                      aria-labelledby="paletteTitle"
+                      className="paletteDialog"
+                      ref={(node) => {
+                        if (node && !node.open) node.showModal();
+                      }}
+                      onClose={(e) => {
+                        if (e.target === e.currentTarget) openPalette(null);
+                      }}
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget)
+                          e.currentTarget.close();
+                      }}
+                    >
+                      <div>
+                        <header>
+                          <div>
+                            <label>CROMAS</label>
+                            <h2 id="paletteTitle">{palette.name}</h2>
+                          </div>
+                          <button
+                            aria-label="Fechar cromas"
+                            onClick={(e) =>
+                              e.currentTarget.closest("dialog")?.close()
+                            }
+                          >
+                            <X size={18} />
+                          </button>
+                        </header>
+                        <div className="swatches">
+                          {palette.chromas?.map((x) => item(x, palette))}
+                        </div>
+                      </div>
+                    </dialog>
+                  )}
                 </div>
               )}
             </>
