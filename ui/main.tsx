@@ -1,0 +1,662 @@
+import { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
+import {
+  LayoutGrid,
+  Users,
+  Layers,
+  Zap,
+  Route,
+  Activity,
+  Settings,
+  Star,
+  ChevronRight,
+  ArrowUp,
+  Trash2,
+  Radio,
+  FlaskConical,
+} from "lucide-react";
+import "./style.css";
+const desktop = isTauri(),
+  cdn = "https://ddragon.leagueoflegends.com",
+  pages = [
+    "Dashboard",
+    "Campeões",
+    "Skins",
+    "Automações",
+    "Perfis",
+    "Diagnósticos",
+    "Configurações",
+  ],
+  icons = [LayoutGrid, Users, Layers, Zap, Route, Activity, Settings];
+const roles = {
+  top: "Top",
+  jungle: "Jungle",
+  middle: "Mid",
+  bottom: "ADC",
+  utility: "Support",
+};
+const phases: Record<string, string> = {
+  None: "Fora da fila",
+  Lobby: "No saguão",
+  Matchmaking: "Na fila",
+  ReadyCheck: "Partida encontrada",
+  ChampSelect: "Seleção de campeões",
+  InProgress: "Em partida",
+  EndOfGame: "Fim de partida",
+};
+const autos = {
+  accept: ["Auto Accept", "Aceitar a partida encontrada"],
+  pick: ["Auto Pick", "Pré-selecionar conforme a rota"],
+  lock: ["Auto Lock", "Confirmar a seleção, inclusive a manual"],
+};
+type Config = {
+  reviewed: string;
+  accept: boolean;
+  pick: boolean;
+  lock: boolean;
+  delay: number;
+  folder: string;
+  preferred: Record<number, number>;
+  favorites: number[];
+  roles: Record<string, number[]>;
+};
+type Champ = {
+  id: string;
+  key: string;
+  name: string;
+  title: string;
+  tags: string[];
+};
+type Skin = { id: number; name: string; chromas?: Skin[]; colors?: string[] };
+type Logs = [string, string][];
+const defaults: Config = {
+  reviewed: "",
+  accept: false,
+  pick: false,
+  lock: false,
+  folder: "",
+  delay: 0,
+  preferred: {},
+  favorites: [],
+  roles: {},
+};
+const initial = {
+  online: false,
+  installed: false,
+  champion: 0,
+  skin: 0,
+  phase: "",
+  role: "",
+  version: "",
+  diagnostic: "Aguardando cliente",
+};
+async function get(url: string) {
+  const r = await fetch(url);
+  if (!r.ok) throw Error();
+  return r.json();
+}
+function App() {
+  const [page, go] = useState(0),
+    [c, set] = useState<Config>(defaults),
+    [live, status] = useState(initial),
+    [logs, history] = useState<Logs>([]),
+    [error, fail] = useState(""),
+    [start, boot] = useState(false),
+    [ready, loaded] = useState(!desktop);
+  const [sim, simulate] = useState(!desktop),
+    [step, next] = useState(0),
+    [events, record] = useState<Logs>([]),
+    [champions, list] = useState<Champ[]>([]),
+    [version, patch] = useState(""),
+    [query, search] = useState(""),
+    [target, select] = useState(103),
+    [cache, cacheSkins] = useState<Record<number, Skin[]>>({}),
+    [role, route] = useState("middle"),
+    [filter, show] = useState("");
+  function nav(i: number) {
+    go(i);
+    search("");
+    show("");
+    fail("");
+  }
+  useEffect(() => {
+    if (!desktop) return;
+    async function sync(first = false) {
+      try {
+        const res = await invoke<{
+          config: Config;
+          status: typeof initial;
+          logs: Logs;
+        }>("snapshot");
+        if (first) {
+          set(res.config);
+          loaded(true);
+        }
+        status(res.status);
+        history(res.logs);
+      } catch {
+        fail("Não foi possível ler o estado local.");
+      }
+    }
+    sync(true);
+    const timer = setInterval(() => {
+      if (!document.hidden) sync();
+    }, 2000);
+    isEnabled()
+      .then(boot)
+      .catch(() => fail("Inicialização indisponível"));
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    get(cdn + "/api/versions.json")
+      .then(async ([v]) => {
+        patch(v);
+        const data = await get(cdn + "/cdn/" + v + "/data/pt_BR/champion.json");
+        list(
+          Object.values<Champ>(data.data).sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        );
+      })
+      .catch(() => patch("erro"));
+  }, []);
+  const s = sim
+    ? {
+        ...initial,
+        phase: [
+          "Lobby",
+          "Matchmaking",
+          "ReadyCheck",
+          "ChampSelect",
+          "InProgress",
+          "EndOfGame",
+        ][step],
+        champion: step === 3 || step === 4 ? 103 : 0,
+        role: step === 3 ? "middle" : "",
+        diagnostic: "Simulação local",
+      }
+    : live;
+  const champ = (id: number) => champions.find((x) => +x.key === id),
+    name = (id: number) => champ(id)?.name || (id ? "#" + id : "—");
+  const preferred = c.preferred[s.champion];
+  useEffect(() => {
+    const id = page === 2 ? target : s.champion;
+    if (!id || cache[id]) return;
+    get(
+      "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/pt_br/v1/champions/" +
+        id +
+        ".json",
+    )
+      .then((x) => cacheSkins((prev) => ({ ...prev, [id]: x.skins })))
+      .catch(() =>
+        fail("Catálogo de skins indisponível. Verifique a conexão."),
+      );
+  }, [target, page, s.champion]);
+  const skin = (id: number) =>
+    cache[s.champion]
+      ?.flatMap((x) => [x, ...(x.chromas || [])])
+      .find((x) => x.id === id)?.name || (id ? "#" + id : "—");
+  function change(delta: Partial<Config>) {
+    const config = { ...c, ...delta };
+    set(config);
+    if (desktop)
+      invoke("save", { config }).catch(() =>
+        fail("Falha ao salvar. Confira as configurações antes de continuar."),
+      );
+  }
+  const picks = c.roles[role] || [],
+    update = (ids: number[]) => change({ roles: { ...c.roles, [role]: ids } });
+  const match = (x: string) => x.toLowerCase().includes(query.toLowerCase());
+  const options = champions.map((x) => (
+    <option key={x.key} value={x.key}>
+      {x.name}
+    </option>
+  ));
+  const controls = (Object.keys(autos) as (keyof typeof autos)[]).map((k) => (
+    <div className="line" key={k}>
+      <div>
+        <b>{autos[k][0]}</b>
+        <small>{autos[k][1]}</small>
+      </div>
+      <button
+        className="switch"
+        role="switch"
+        aria-checked={c[k]}
+        aria-label={autos[k][0]}
+        onClick={() => change({ [k]: !c[k] })}
+      />
+    </div>
+  ));
+  function logView(n: number) {
+    const rows = (sim ? events : logs).slice(0, n);
+    return (
+      <section>
+        <h3>
+          <Activity size={17} /> Eventos recentes
+        </h3>
+        {rows.length ? (
+          rows.map(([t, m], i) => (
+            <div className="log" key={i}>
+              <time>{t}</time>
+              {m}
+            </div>
+          ))
+        ) : (
+          <p>Nenhum evento registrado.</p>
+        )}
+      </section>
+    );
+  }
+  function favorite(x: Skin) {
+    const on = c.favorites.includes(x.id);
+    return (
+      <button
+        title="Favorito"
+        onClick={() =>
+          change({
+            favorites: on
+              ? c.favorites.filter((i) => i !== x.id)
+              : [...c.favorites, x.id],
+          })
+        }
+      >
+        <Star size={16} fill={on ? "gold" : "none"} />
+      </button>
+    );
+  }
+  function item(x: Skin) {
+    return (
+      <div key={x.id} className="line">
+        <span>
+          <i style={{ background: x.colors?.[0] }} />
+          {x.name}
+          <small>#{x.id}</small>
+        </span>
+        <div className="tools">
+          {favorite(x)}
+          <button
+            className={c.preferred[target] === x.id ? "active" : ""}
+            onClick={() =>
+              change({ preferred: { ...c.preferred, [target]: x.id } })
+            }
+          >
+            {c.preferred[target] === x.id ? "Preferida" : "Preferir"}
+          </button>
+          {!sim &&
+            s.version === c.reviewed &&
+            s.phase === "ChampSelect" &&
+            s.champion === target && (
+              <button
+                onClick={() =>
+                  invoke("apply", { champ: target, id: x.id })
+                    .then(() =>
+                      fail(
+                        "Pedido enviado para verificação de posse. Consulte Diagnósticos.",
+                      ),
+                    )
+                    .catch(() => fail("Seleção indisponível"))
+                }
+              >
+                Verificar e aplicar
+              </button>
+            )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <aside>
+        <h2>
+          <strong>N</strong>NEXUS
+        </h2>
+        <label>ESPAÇO DE JOGO</label>
+        {pages.map((p, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={p}
+              className={page === i ? "active" : ""}
+              onClick={() => nav(i)}
+            >
+              <Icon size={18} />
+              {p}
+            </button>
+          );
+        })}
+        <footer>
+          <Radio size={18} /> Nexus • v0.1.0
+        </footer>
+      </aside>
+      <main>
+        <header>
+          <h1>{pages[page]}</h1>
+          <span className="badge">
+            <i />
+            {sim ? "Simulação" : s.online ? "Conectado" : "Desconectado"}
+          </span>
+        </header>
+        {error && <p className="notice">{error}</p>}
+        {sim && (
+          <div className="line notice">
+            <FlaskConical size={18} />
+            {desktop
+              ? "Simulação de fases • ajustes persistem"
+              : "Prévia web • sem LCU ou persistência"}
+            <button
+              onClick={() => {
+                let n = (step + 1) % 6;
+                next(n);
+                record([
+                  [
+                    new Date().toLocaleTimeString(),
+                    Object.values(phases)[n + 1],
+                  ],
+                  ...events,
+                ]);
+              }}
+            >
+              Avançar fase
+            </button>
+          </div>
+        )}
+        <fieldset disabled={!ready}>
+          {!sim && s.online && s.version !== c.reviewed && (
+            <section>
+              <b>Envio de ações bloqueado • versão {s.version}</b>
+              <p>
+                Revise as automações e as regras da Riot antes de liberar esta
+                versão. A conexão não garante compatibilidade.
+              </p>
+              <button onClick={() => change({ reviewed: s.version })}>
+                Liberar ações para esta versão
+              </button>
+            </section>
+          )}
+          {page === 0 && (
+            <>
+              <article>
+                <label>FASE ATUAL</label>
+                <h1>{phases[s.phase] || s.phase || "Aguardando cliente"}</h1>
+                <span>
+                  {sim
+                    ? "Cenário de teste"
+                    : s.online
+                      ? "League of Legends • " + s.version
+                      : "Abra o League of Legends para conectar."}
+                </span>
+                <div className="stats">
+                  {[
+                    ["Campeão", name(s.champion)],
+                    ["Skin preferida", skin(preferred)],
+                    ["Rota", roles[s.role as keyof typeof roles] || "—"],
+                  ].map(([t, v]) => (
+                    <div key={t}>
+                      <small>{t}</small>
+                      <b>{v}</b>
+                    </div>
+                  ))}
+                </div>
+              </article>
+              <div className="cols">
+                <section>
+                  <h3>
+                    <Zap size={17} /> Automações{" "}
+                    <button aria-label="Configurar" onClick={() => nav(3)}>
+                      <ChevronRight size={16} />
+                    </button>
+                  </h3>
+                  {controls}
+                </section>
+                {logView(6)}
+              </div>
+            </>
+          )}
+          {(page === 1 || page === 2) && (
+            <>
+              <div className="tools">
+                {page === 2 && (
+                  <select
+                    value={target}
+                    onChange={(e) => select(+e.target.value)}
+                  >
+                    {options}
+                  </select>
+                )}
+                <input
+                  placeholder={
+                    page === 1 ? "Buscar campeão" : "Buscar skin ou croma"
+                  }
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <select value={filter} onChange={(e) => show(e.target.value)}>
+                  <option value="">Todos</option>
+                  {(page === 1
+                    ? [
+                        "Mage",
+                        "Tank",
+                        "Assassin",
+                        "Marksman",
+                        "Fighter",
+                        "Support",
+                      ]
+                    : ["Favoritos", "Com cromas"]
+                  ).map((x, i) => (
+                    <option key={x} value={x}>
+                      {page === 1
+                        ? [
+                            "Mago",
+                            "Tanque",
+                            "Assassino",
+                            "Atirador",
+                            "Lutador",
+                            "Suporte",
+                          ][i]
+                        : x}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {!champions.length && (
+                <p>
+                  {version === "erro"
+                    ? "Data Dragon indisponível"
+                    : "Carregando catálogo…"}
+                </p>
+              )}
+            </>
+          )}
+          {page === 1 && (
+            <div className="cards">
+              {champions
+                .filter(
+                  (x) => match(x.name) && (!filter || x.tags.includes(filter)),
+                )
+                .map((x) => (
+                  <button
+                    key={x.key}
+                    onClick={() => {
+                      select(+x.key);
+                      nav(2);
+                    }}
+                  >
+                    <img
+                      loading="lazy"
+                      src={
+                        cdn +
+                        "/cdn/" +
+                        version +
+                        "/img/champion/" +
+                        x.id +
+                        ".png"
+                      }
+                    />
+                    {x.name}
+                  </button>
+                ))}
+            </div>
+          )}
+          {page === 2 && (
+            <>
+              <p>
+                Catálogo público • Posse verificada apenas ao solicitar
+                aplicação durante a seleção.
+              </p>
+              {cache[target]?.map((x) => {
+                const group = [x, ...(x.chromas || [])].filter(
+                  (y) =>
+                    match(y.name) &&
+                    (filter !== "Favoritos" || c.favorites.includes(y.id)),
+                );
+                return (
+                  group.length > 0 &&
+                  (filter !== "Com cromas" || x.chromas?.length) && (
+                    <section key={x.id}>
+                      {item(group[0])}
+                      {group.length > 1 && (
+                        <details>
+                          <summary>Mais {group.length - 1} variações</summary>
+                          {group.slice(1).map(item)}
+                        </details>
+                      )}
+                    </section>
+                  )
+                );
+              })}
+            </>
+          )}
+          {page === 3 && (
+            <section>
+              {controls}
+              <p>Atraso do Auto Accept em ms</p>
+              <input
+                type="number"
+                min="0"
+                max="10000"
+                value={c.delay}
+                onChange={(e) =>
+                  change({
+                    delay: Math.floor(
+                      Math.max(0, Math.min(10000, +e.target.value)),
+                    ),
+                  })
+                }
+              />
+            </section>
+          )}
+          {page === 4 && (
+            <section>
+              <div className="tools">
+                {Object.entries(roles).map(([k, v]) => (
+                  <button
+                    key={k}
+                    className={role === k ? "active" : ""}
+                    onClick={() => route(k)}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+              <p>A primeira opção disponível tem prioridade.</p>
+              <select
+                value=""
+                onChange={(e) => update([...picks, +e.target.value])}
+              >
+                <option value="" disabled>
+                  Adicionar campeão
+                </option>
+                {options.filter((x) => !picks.includes(+x.props.value))}
+              </select>
+              {picks.map((id, i) => (
+                <div className="line" key={id}>
+                  {i + 1}. {name(id)}
+                  <div className="tools">
+                    <button
+                      disabled={!i}
+                      title="Subir"
+                      onClick={() => {
+                        let a = [...picks];
+                        a.splice(i, 1);
+                        a.splice(i - 1, 0, id);
+                        update(a);
+                      }}
+                    >
+                      <ArrowUp size={16} />
+                    </button>
+                    <button
+                      title="Remover"
+                      onClick={() => update(picks.filter((x) => x !== id))}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+          {page === 5 && (
+            <>
+              <section>
+                {s.diagnostic}
+                <p>
+                  Instalação {s.installed ? "localizada" : "não detectada"} •
+                  Cliente {s.version || "—"} • Data Dragon {version} • Skin
+                  atual {skin(s.skin)}
+                </p>
+              </section>
+              {logView(100)}
+            </>
+          )}
+          {page === 6 && (
+            <section>
+              <div className="line">
+                Simulação de fases
+                <button
+                  disabled={!desktop}
+                  onClick={async () => {
+                    await invoke("pause", { value: !sim });
+                    simulate(!sim);
+                  }}
+                >
+                  {sim ? "Encerrar" : "Iniciar"}
+                </button>
+              </div>
+              <div className="line">
+                Iniciar com o Windows
+                <button
+                  disabled={!desktop}
+                  onClick={() =>
+                    (start ? disable() : enable())
+                      .then(() => boot(!start))
+                      .catch(() => fail("Falha ao alterar inicialização"))
+                  }
+                >
+                  {start ? "Desativar" : "Ativar"}
+                </button>
+              </div>
+              <p>Pasta do LeagueClient.exe • vazio para detecção automática</p>
+              <input
+                value={c.folder}
+                onChange={(e) => change({ folder: e.target.value })}
+              />
+              <p>
+                Fechar a janela mantém o Nexus na bandeja. Use Sair para
+                encerrar.
+              </p>
+            </section>
+          )}
+          {(page === 3 || page === 6 || page === 0) && (
+            <p className="warning">
+              A LCU não tem suporte oficial. Automações podem violar as regras
+              da Riot e resultar em penalidades.
+            </p>
+          )}
+        </fieldset>
+      </main>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
