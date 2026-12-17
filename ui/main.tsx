@@ -4,12 +4,13 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
   LayoutGrid,
-  Users,
   Zap,
   Route,
   Activity,
   Settings,
-  ChevronRight,
+  Ban,
+  Crosshair,
+  MapPin,
   ArrowUp,
   Trash2,
   Radio,
@@ -17,23 +18,17 @@ import {
 } from "lucide-react";
 import "./style.css";
 import { Updates, appVersion } from "./Updates";
+import crest from "./crest.svg";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
-  pages = [
-    "Dashboard",
-    "Campeões",
-    "Automações",
-    "Perfis",
-    "Diagnósticos",
-    "Configurações",
-  ],
-  icons = [LayoutGrid, Users, Zap, Route, Activity, Settings];
+  pages = ["Dashboard", "Script", "Configurações"],
+  icons = [LayoutGrid, Route, Settings];
 const roles = {
   top: "Top",
   jungle: "Jungle",
   middle: "Mid",
   bottom: "ADC",
-  utility: "Support",
+  utility: "Sup",
 };
 const phases: Record<string, string> = {
   None: "Fora da fila",
@@ -111,14 +106,14 @@ function App() {
     [start, boot] = useState(false),
     [ready, loaded] = useState(!desktop);
 
-  const [mode, setMode] = useState<"roles" | "bans">("roles");
+  const [mode, setMode] = useState<"roles" | "bans" | null>(null);
   const [sim, simulate] = useState(!desktop),
     [step, next] = useState(0),
     [events, record] = useState<Logs>([]),
     [champions, list] = useState<Champ[]>([]),
     [version, patch] = useState(""),
     [query, search] = useState(""),
-    [role, route] = useState("middle"),
+    [role, route] = useState<keyof typeof roles | null>(null),
     [filter, show] = useState("");
   function nav(i: number) {
     go(i);
@@ -194,43 +189,26 @@ function App() {
       );
   }
 
-  const picks = c[mode][role] || [],
-    update = (ids: number[]) => change({ [mode]: { ...c[mode], [role]: ids } });
-  const profile = (
-    <>
-      <div className="tools">
-        <button
-          className={mode === "roles" ? "active" : ""}
-          onClick={() => setMode("roles")}
-        >
-          Pré-pick e escolha
-        </button>
-        <button
-          className={mode === "bans" ? "active" : ""}
-          onClick={() => setMode("bans")}
-        >
-          Banimentos
-        </button>
-      </div>
-      <div className="tools">
-        {Object.entries(roles).map(([k, v]) => (
-          <button
-            key={k}
-            className={role === k ? "active" : ""}
-            onClick={() => route(k)}
-          >
-            {v}
-          </button>
-        ))}
-      </div>
-    </>
+  const picks = mode && role ? c[mode][role] || [] : [];
+  function update(ids: number[]) {
+    if (mode && role) change({ [mode]: { ...c[mode], [role]: ids } });
+  }
+  const results = champions.filter(
+    (x) =>
+      x.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+      (!filter || x.tags.includes(filter)),
   );
-  const match = (x: string) => x.toLowerCase().includes(query.toLowerCase());
-  const options = champions.map((x) => (
-    <option key={x.key} value={x.key}>
-      {x.name}
-    </option>
-  ));
+  function portrait(x: Champ | undefined) {
+    if (!x) return null;
+    return (
+      <img
+        alt=""
+        loading="lazy"
+        src={cdn + "/cdn/" + version + "/img/champion/" + x.id + ".png"}
+        onError={(e) => (e.currentTarget.hidden = true)}
+      />
+    );
+  }
   const controls = (Object.keys(autos) as (keyof typeof autos)[]).map((k) => (
     <div className="line" key={k}>
       <div>
@@ -249,20 +227,28 @@ function App() {
   function logView(n: number) {
     const rows = (sim ? events : logs).slice(0, n);
     return (
-      <section>
+      <section className="diagnostic">
         <h3>
-          <Activity size={17} /> Eventos recentes
+          <Activity size={17} /> Diagnósticos
         </h3>
-        {rows.length ? (
-          rows.map(([t, m], i) => (
-            <div className="log" key={i}>
-              <time>{t}</time>
-              {m}
-            </div>
-          ))
-        ) : (
-          <p>Nenhum evento registrado.</p>
-        )}
+        {s.diagnostic}
+        <p>
+          Instalação {s.installed ? "localizada" : "não detectada"} • Cliente{" "}
+          {s.version || "—"} • Data Dragon {version}
+        </p>
+        <b>Eventos recentes</b>
+        <div className="events">
+          {rows.length ? (
+            rows.map(([t, m], i) => (
+              <div className="log" key={i}>
+                <time>{t}</time>
+                {m}
+              </div>
+            ))
+          ) : (
+            <p>Nenhum evento registrado.</p>
+          )}
+        </div>
       </section>
     );
   }
@@ -270,7 +256,7 @@ function App() {
     <>
       <aside>
         <h2>
-          <strong>N</strong>NEXUS
+          <img src={crest} alt="" width="38" /> NEXUS
         </h2>
         <label>ESPAÇO DE JOGO</label>
         {pages.map((p, i) => {
@@ -382,164 +368,217 @@ function App() {
                 <section>
                   <h3>
                     <Zap size={17} /> Automações{" "}
-                    <button aria-label="Configurar" onClick={() => nav(2)}>
-                      <ChevronRight size={16} />
-                    </button>
                   </h3>
                   {controls}
-                </section>
-                {logView(6)}
-              </div>
-            </>
-          )}
-          {page === 1 && (
-            <>
-              {profile}
-              <p>
-                Clique para adicionar à lista de{" "}
-                {mode === "roles" ? "escolhas" : "banimentos"} da rota. Ajuste a
-                ordem em Perfis.
-              </p>
-              <div className="tools">
-                <input
-                  placeholder="Buscar campeão"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                />
-                <select value={filter} onChange={(e) => show(e.target.value)}>
-                  <option value="">Todos</option>
-                  {[
-                    "Mage",
-                    "Tank",
-                    "Assassin",
-                    "Marksman",
-                    "Fighter",
-                    "Support",
-                  ].map((x, i) => (
-                    <option key={x} value={x}>
-                      {
-                        [
-                          "Mago",
-                          "Tanque",
-                          "Assassino",
-                          "Atirador",
-                          "Lutador",
-                          "Suporte",
-                        ][i]
-                      }
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {!champions.length && (
-                <p>
-                  {version === "erro"
-                    ? "Data Dragon indisponível"
-                    : "Carregando catálogo…"}
-                </p>
-              )}
-            </>
-          )}
-          {page === 1 && (
-            <div className="cards">
-              {champions
-                .filter(
-                  (x) => match(x.name) && (!filter || x.tags.includes(filter)),
-                )
-                .map((x) => (
-                  <button
-                    key={x.key}
-                    disabled={picks.includes(+x.key)}
-                    onClick={() => update([...picks, +x.key])}
-                  >
-                    <img
-                      loading="lazy"
-                      src={
-                        cdn +
-                        "/cdn/" +
-                        version +
-                        "/img/champion/" +
-                        x.id +
-                        ".png"
+                  <div className="line">
+                    <span id="delay">Atraso do Auto Accept (ms)</span>
+                    <input
+                      type="number"
+                      aria-labelledby="delay"
+                      min="0"
+                      max="10000"
+                      value={c.delay}
+                      onChange={(e) =>
+                        change({
+                          delay: Math.floor(
+                            Math.max(0, Math.min(10000, +e.target.value)),
+                          ),
+                        })
                       }
                     />
-                    {x.name}
-                  </button>
-                ))}
+                  </div>
+                </section>
+                {logView(100)}
+              </div>
+            </>
+          )}
+          {page === 1 && (
+            <div className="script">
+              <section>
+                <h3>
+                  <MapPin size={18} /> Escolha sua rota
+                </h3>
+                <div
+                  className="rift"
+                  role="group"
+                  aria-label="Rotas de Summoner’s Rift"
+                >
+                  {(Object.keys(roles) as (keyof typeof roles)[]).map((key) => (
+                    <button
+                      key={key}
+                      className={key}
+                      aria-pressed={role === key}
+                      onClick={() => {
+                        if (role !== key) {
+                          route(key);
+                          setMode(null);
+                          search("");
+                          show("");
+                        }
+                      }}
+                    >
+                      {roles[key]}
+                    </button>
+                  ))}
+                </div>
+                {role && (
+                  <>
+                    <div className="modes">
+                      <button
+                        aria-pressed={mode === "roles"}
+                        onClick={() => {
+                          setMode("roles");
+                          search("");
+                          show("");
+                        }}
+                      >
+                        <Crosshair size={17} />
+                        Pick
+                      </button>
+                      <button
+                        aria-pressed={mode === "bans"}
+                        onClick={() => {
+                          setMode("bans");
+                          search("");
+                          show("");
+                        }}
+                      >
+                        <Ban size={17} />
+                        Ban
+                      </button>
+                    </div>
+                    {mode && (
+                      <div className="priority">
+                        <h3>Prioridade · {roles[role]}</h3>
+                        <small>
+                          {mode === "roles"
+                            ? "Pré-pick e Auto Pick"
+                            : "Auto Ban"}{" "}
+                          {mode === "roles" ? "usam" : "usa"} a primeira opção
+                          disponível.
+                        </small>
+                        {picks.map((id, i) => (
+                          <div className="line" key={id}>
+                            <span>{i + 1}.</span>
+                            {portrait(champ(id))}
+                            <b>{name(id)}</b>
+                            <div className="tools">
+                              <button
+                                disabled={!i}
+                                title="Subir"
+                                aria-label={`Subir ${name(id)}`}
+                                onClick={() => {
+                                  let a = [...picks];
+                                  a.splice(i, 1);
+                                  a.splice(i - 1, 0, id);
+                                  update(a);
+                                }}
+                              >
+                                <ArrowUp size={16} />
+                              </button>
+                              <button
+                                title="Remover"
+                                aria-label={`Remover ${name(id)}`}
+                                onClick={() =>
+                                  update(picks.filter((x) => x !== id))
+                                }
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+              <section className="catalog">
+                {role && mode ? (
+                  <>
+                    <h3>
+                      {mode === "roles" ? "Pick" : "Ban"} · {roles[role]}{" "}
+                      <small>{picks.length} na lista</small>
+                    </h3>
+                    <div className="tools">
+                      <input
+                        placeholder="Buscar campeão"
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      <select
+                        aria-label="Classe"
+                        value={filter}
+                        onChange={(e) => show(e.target.value)}
+                      >
+                        <option value="">Todos</option>
+                        {[
+                          "Mage",
+                          "Tank",
+                          "Assassin",
+                          "Marksman",
+                          "Fighter",
+                          "Support",
+                        ].map((x, i) => (
+                          <option key={x} value={x}>
+                            {
+                              [
+                                "Mago",
+                                "Tanque",
+                                "Assassino",
+                                "Atirador",
+                                "Lutador",
+                                "Suporte",
+                              ][i]
+                            }
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {!champions.length && (
+                      <p>
+                        {version === "erro"
+                          ? "Data Dragon indisponível"
+                          : "Carregando catálogo…"}
+                      </p>
+                    )}
+
+                    {!!champions.length && !results.length && (
+                      <p>Nenhum campeão encontrado.</p>
+                    )}
+                    <div className="cards">
+                      {results.map((x) => {
+                        const rank = picks.indexOf(+x.key);
+                        return (
+                          <button
+                            key={x.key}
+                            aria-label={x.name}
+                            disabled={rank >= 0}
+                            onClick={() => update([...picks, +x.key])}
+                          >
+                            {portrait(x)}
+                            {rank >= 0 && <b>{rank + 1}</b>}
+                            {x.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="empty">
+                    {role ? <Crosshair size={36} /> : <Route size={36} />}
+                    <h3>{role ? roles[role] : "Summoner’s Rift"}</h3>
+                    <p>
+                      {role
+                        ? "Escolha Pick ou Ban para montar a lista desta rota."
+                        : "Selecione uma rota no mapa para configurar suas escolhas e banimentos."}
+                    </p>
+                  </div>
+                )}
+              </section>
             </div>
           )}
           {page === 2 && (
-            <section>
-              {controls}
-              <p>Atraso do Auto Accept em ms</p>
-              <input
-                type="number"
-                min="0"
-                max="10000"
-                value={c.delay}
-                onChange={(e) =>
-                  change({
-                    delay: Math.floor(
-                      Math.max(0, Math.min(10000, +e.target.value)),
-                    ),
-                  })
-                }
-              />
-            </section>
-          )}
-          {page === 3 && (
-            <section>
-              {profile}
-              <p>A primeira opção disponível tem prioridade.</p>
-              <select
-                value=""
-                onChange={(e) => update([...picks, +e.target.value])}
-              >
-                <option value="" disabled>
-                  Adicionar campeão
-                </option>
-                {options.filter((x) => !picks.includes(+x.props.value))}
-              </select>
-              {picks.map((id, i) => (
-                <div className="line" key={id}>
-                  {i + 1}. {name(id)}
-                  <div className="tools">
-                    <button
-                      disabled={!i}
-                      title="Subir"
-                      onClick={() => {
-                        let a = [...picks];
-                        a.splice(i, 1);
-                        a.splice(i - 1, 0, id);
-                        update(a);
-                      }}
-                    >
-                      <ArrowUp size={16} />
-                    </button>
-                    <button
-                      title="Remover"
-                      onClick={() => update(picks.filter((x) => x !== id))}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-          {page === 4 && (
-            <>
-              <section>
-                {s.diagnostic}
-                <p>
-                  Instalação {s.installed ? "localizada" : "não detectada"} •
-                  Cliente {s.version || "—"} • Data Dragon {version}
-                </p>
-              </section>
-              {logView(100)}
-            </>
-          )}
-          {page === 5 && (
             <Updates
               blocked={
                 live.online &&
@@ -547,7 +586,7 @@ function App() {
               }
             />
           )}
-          {page === 5 && (
+          {page === 2 && (
             <section>
               <div className="line">
                 Simulação de fases
@@ -585,7 +624,7 @@ function App() {
               </p>
             </section>
           )}
-          {(page === 2 || page === 5 || page === 0) && (
+          {page !== 1 && (
             <p className="warning">
               A LCU não tem suporte oficial. Automações podem violar as regras
               da Riot e resultar em penalidades.

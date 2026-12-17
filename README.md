@@ -28,9 +28,9 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 ## Primeira utilização
 
 1. Inicie com todas as automações desligadas. Abra o LoL. A descoberta busca os caminhos de LeagueClient.exe e LeagueClientUx.exe em execução pelo Windows, o arquivo RiotClientInstalls.json em ProgramData, Arquivos de Programas e pastas padrão nos volumes C a Z. Em instalações personalizadas, informe a pasta absoluta que contém LeagueClient.exe. O lockfile sozinho não confirma conexão.
-2. Confira Diagnósticos. O monitor confirma a conexão pela leitura autenticada da fase via HTTPS. Se falhar o WebSocket, prossegue por consultas periódicas. Se a LCU não fornecer uma versão reconhecível, o Nexus consulta o recurso de versão dos executáveis locais do jogo e do cliente pela API do Windows. Sem uma versão válida, o modo é somente leitura e uma nova consulta de versão ocorre após 15 segundos. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
-3. Em **Perfis**, selecione a rota e crie duas listas em ordem de prioridade. Pré-pick e Auto Pick compartilham a lista de escolhas. Auto Ban usa a lista de banimentos. Também é possível adicionar campeões pelo catálogo em **Campeões**.
-4. Ative cada função em **Automações** e revise a versão do cliente antes de liberar ações. A instalação nova começa com tudo desligado. A migração mantém rotas e Auto Accept. As antigas opções de escolha e confirmação são ignoradas.
+2. Confira **Diagnósticos** no Dashboard. O monitor confirma a conexão pela leitura autenticada da fase via HTTPS. Se falhar o WebSocket, prossegue por consultas periódicas. Se a LCU não fornecer uma versão reconhecível, o Nexus consulta o recurso de versão dos executáveis locais do jogo e do cliente pela API do Windows. Sem uma versão válida, o modo é somente leitura e uma nova consulta de versão ocorre após 15 segundos. Uma versão diferente da revisada bloqueia os envios até liberação explícita. Sem autorização, mantenha o bloqueio.
+3. Em **Script**, clique em Top, Jungle, Mid, ADC ou Sup no mapa. Selecione **Pick** para definir os campeões de Pré-pick e Auto Pick ou **Ban** para configurar o Auto Ban. Clique nos retratos para montar cada lista. A seta sobe a prioridade e a lixeira remove o campeão. A busca e o filtro de classe usam o catálogo online do Data Dragon.
+4. Ative cada função no **Dashboard** e revise a versão do cliente antes de liberar ações. A instalação nova começa com tudo desligado. A migração mantém rotas e Auto Accept. As antigas opções de escolha e confirmação são ignoradas.
 5. Fechar a janela envia para a bandeja. Use o menu da bandeja para reabrir ou sair. A inicialização com o Windows é opcional.
 
 ## Comportamento
@@ -43,7 +43,7 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 ## Solução de problemas
 
-- **Cliente detectado** indica processo ou arquivo de conexão encontrado. **Conectado** exige resposta da API local. O Riot Client sozinho não basta. Verifique a mensagem em Diagnósticos antes de trocar a pasta.
+- **Cliente detectado** indica processo ou arquivo de conexão encontrado. **Conectado** exige resposta da API local. O Riot Client sozinho não basta. Verifique a mensagem em Diagnósticos no Dashboard antes de trocar a pasta.
 - Se houver erro de acesso, confirme a pasta do LoL e execute os dois programas com a mesma conta e nível de acesso. Se a porta estiver fechada ou a autenticação for recusada, feche o cliente normalmente e reabra. O monitor tentará novamente. Não copie nem compartilhe o lockfile.
 - Em erro de TLS, confira data e hora do Windows e anote o código exibido. Não desative a validação de certificados.
 
@@ -55,6 +55,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 - POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/actions/{id}.
 
 ## Estado da validação
+
+A interface Script foi testada em Chromium com o catálogo real do Data Dragon. A verificação cobriu as cinco rotas, listas independentes, busca, reordenação e remoção. O mapa é uma ilustração esquemática própria. O emblema em ui/crest.svg também serve de fonte para o ícone do Windows.
 
 Na migração para automações, o build TypeScript/Vite e os testes Rust passaram em Linux. Em Chromium, com catálogo sintético, foram verificados os quatro controles e a separação de listas por rota. As sessões de teste são sintéticas. Permanecem pendentes a instalação, bandeja e inicialização no Windows, a atualização assinada e a validação autorizada da LCU real, incluindo os campos de intenção, fases e disponibilidade. Não use partidas públicas para testes.
 

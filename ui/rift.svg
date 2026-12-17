@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<defs>
+  <radialGradient id="land"><stop stop-color="#336153"/><stop offset="1" stop-color="#102e33"/></radialGradient>
+  <pattern id="trees" width="43" height="38" patternUnits="userSpaceOnUse">
+    <path fill="#0e3032" d="M1 24 11 3 20 24ZM22 38 32 14 43 38Z"/>
+    <path fill="#36705c" d="M1 20 11 2 10 17ZM21 34 32 13 31 31Z"/>
+  </pattern>
+  <path id="lanes" d="M40 360V92Q40 40 92 40H360V308Q360 360 308 360H40L360 40"/>
+  <path id="river" d="M-8 4Q90 48 98 99T194 199Q257 222 296 296T410 398"/>
+  <g id="half">
+    <path fill="#10292c" stroke="#51806a" stroke-width="3" d="M69 263V153L99 163 109 201 151 209 134 233 93 226ZM128 186 119 152 153 120 177 135 153 156 167 177ZM186 66H276L246 91 194 95ZM240 113 210 143 191 114Z"/>
+    <path fill="#192d39" stroke="#748b83" stroke-width="6" d="M147 97A29 29 0 1 0 113 129"/>
+    <circle cx="119" cy="101" r="11" fill="#997bcc"/>
+    <path fill="#101e2b" stroke="#627c78" stroke-width="3" d="M4 280H50L120 350V396H4Z"/>
+    <g fill="currentColor" stroke="#09202a" stroke-width="4">
+      <circle cx="40" cy="249" r="8"/><circle cx="40" cy="130" r="8"/><circle cx="150" cy="360" r="8"/><circle cx="261" cy="360" r="8"/><circle cx="113" cy="287" r="8"/><circle cx="157" cy="243" r="8"/>
+      <path d="M41 325 65 354 41 384 17 354Z"/>
+    </g>
+  </g>
+</defs>
+<rect width="400" height="400" fill="url(#land)"/>
+<rect width="400" height="400" fill="url(#trees)" opacity=".68"/>
+<g fill="none">
+  <use href="#river" stroke="#123b49" stroke-width="42"/>
+  <use href="#river" stroke="#1a6577" stroke-width="32"/>
+  <use href="#river" stroke="#4599aa" stroke-width="2" stroke-dasharray="13 9"/>
+  <use href="#lanes" stroke="#162d2c" stroke-width="27"/>
+  <use href="#lanes" stroke="#857959" stroke-width="20"/>
+  <use href="#lanes" stroke="#b8a374" stroke-width="13" stroke-dasharray="3 1" opacity=".55"/>
+</g>
+<use href="#half" color="#64d9ff"/>
+<use href="#half" transform="rotate(180 200 200)" color="#ff817d"/>
+</svg>
