@@ -16,11 +16,18 @@ use tauri_plugin_notification::NotificationExt;
 fn snapshot(
     handle: tauri::AppHandle,
     state: tauri::State<Shared>,
+    seen: Option<u64>,
+    profile: Option<i64>,
+    log_id: Option<i64>,
+    dashboard: bool,
 ) -> Result<serde_json::Value, String> {
-    let app = state.lock().unwrap();
-    Ok(
-        serde_json::json!({"hud":hud::info(&handle),"progress":app.progress,"paused":app.paused,"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
-    )
+    let mut result = state
+        .lock()
+        .unwrap()
+        .snapshot(seen, profile, log_id, dashboard)
+        .map_err(|_| "Erro de leitura")?;
+    result["hud"] = hud::info(&handle);
+    Ok(result)
 }
 #[tauri::command]
 fn set_goal(
@@ -62,6 +69,7 @@ fn set_goal(
         .save_goal(&app.progress.account, qid, goal)
         .map_err(|_| "Não foi possível salvar a meta.")?;
     app.progress.queues[index].goal = goal;
+    app.revision = app.revision.wrapping_add(1);
     Ok(goal)
 }
 #[tauri::command]
@@ -112,6 +120,7 @@ pub fn start() {
                 }
             });
             let shared = Arc::new(Mutex::new(State {
+                revision: 0,
                 notices,
                 paused: false,
                 config,

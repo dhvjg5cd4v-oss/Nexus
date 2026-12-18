@@ -357,82 +357,88 @@ export function Progress({
         <RecordBook records={q.records} champ={champ} cdn={cdn} />
       ) : (
         <>
-          <section className="player">
-            <div className="identity">
-              {!privateName && stats.icon != null && version && (
-                <img
-                  alt=""
-                  src={cdn + "profileicon/" + stats.icon + ".png"}
-                  onError={(e) => (e.currentTarget.hidden = true)}
-                />
+          <div className="rankSummary">
+            <section className="player">
+              <div className="identity">
+                {!privateName &&
+                  stats.icon != null &&
+                  version &&
+                  version !== "erro" && (
+                    <img
+                      alt=""
+                      src={cdn + "profileicon/" + stats.icon + ".png"}
+                      onError={(e) => (e.currentTarget.hidden = true)}
+                    />
+                  )}
+                <div>
+                  <b>{privateName ?? stats.name}</b>
+                  <small>
+                    <Trophy size={14} />
+                    {tiers[q.tier] || q.tier || "Elo indisponível"}{" "}
+                    {["IV", "III", "II", "I"].includes(q.division) &&
+                    !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier)
+                      ? q.division
+                      : ""}
+                  </small>
+                </div>
+                <b>{q.lp ?? "—"} LP</b>
+              </div>
+              {q.lp != null &&
+                !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier) && (
+                  <progress
+                    aria-label="Pontos na divisão"
+                    max={100}
+                    value={q.lp}
+                  />
+                )}
+              <div className="metrics">
+                <div>
+                  <small>Últimos {n || "jogos"}</small>
+                  <b>{n ? w + "V · " + (n - w) + "D" : "—"}</b>
+                </div>
+                <div>
+                  <small>Vitórias</small>
+                  <b>{n ? Math.round((100 * w) / n) + "%" : "—"}</b>
+                </div>
+                <div>
+                  <small>Winstreak</small>
+                  <b>
+                    <Flame size={15} />
+                    {n ? q.streak + (q.ongoing ? "+" : "") : "—"}
+                  </b>
+                </div>
+              </div>
+              <div className="record">
+                {q.games.map((g, i) => (
+                  <span key={i} className={g.win ? "won" : "lost"}>
+                    {g.win ? "V" : "D"}
+                  </span>
+                ))}
+              </div>
+              {!q.history_ok ? (
+                <small>Histórico parcial ou indisponível.</small>
+              ) : (
+                !n && (
+                  <small>Nenhum jogo desta fila no histórico consultado.</small>
+                )
               )}
-              <div>
-                <b>{privateName ?? stats.name}</b>
-                <small>
-                  <Trophy size={14} />
-                  {tiers[q.tier] || q.tier || "Elo indisponível"}{" "}
-                  {["IV", "III", "II", "I"].includes(q.division) &&
-                  !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier)
-                    ? q.division
-                    : ""}
-                </small>
-              </div>
-              <b>{q.lp ?? "—"} LP</b>
-            </div>
-            {q.lp != null &&
-              !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(q.tier) && (
-                <progress
-                  aria-label="Pontos na divisão"
-                  max={100}
-                  value={q.lp}
-                />
-              )}
-            <div className="metrics">
-              <div>
-                <small>Últimos {n || "jogos"}</small>
-                <b>{n ? w + "V · " + (n - w) + "D" : "—"}</b>
-              </div>
-              <div>
-                <small>Vitórias</small>
-                <b>{n ? Math.round((100 * w) / n) + "%" : "—"}</b>
-              </div>
-              <div>
-                <small>Winstreak</small>
+              <div className="line">
+                <span>Hoje</span>
                 <b>
-                  <Flame size={15} />
-                  {n ? q.streak + (q.ongoing ? "+" : "") : "—"}
+                  {q.wins ?? "—"}V · {q.losses ?? "—"}D
+                </b>
+                <b>
+                  {signed(q.delta)} LP{q.partial_lp ? "*" : ""}
                 </b>
               </div>
-            </div>
-            <div className="record">
-              {q.games.map((g, i) => (
-                <span key={i} className={g.win ? "won" : "lost"}>
-                  {g.win ? "V" : "D"}
-                </span>
-              ))}
-            </div>
-            {!q.history_ok ? (
-              <small>Histórico parcial ou indisponível.</small>
-            ) : (
-              !n && (
-                <small>Nenhum jogo desta fila no histórico consultado.</small>
-              )
-            )}
-            <div className="line">
-              <span>Hoje</span>
-              <b>
-                {q.wins ?? "—"}V · {q.losses ?? "—"}D
-              </b>
-              <b>
-                {signed(q.delta)} LP{q.partial_lp ? "*" : ""}
-              </b>
-            </div>
-            {q.partial_lp && (
-              <small>
-                * Saldo parcial desde a primeira leitura de LP disponível.
-              </small>
-            )}
-          </section>
+              {q.partial_lp && (
+                <small>
+                  * Saldo parcial desde a primeira leitura de LP disponível.
+                </small>
+              )}
+            </section>
+            <LpChart series={q.series} />
+          </div>
           {!compact && (
             <>
               <RankGoal
@@ -443,7 +449,7 @@ export function Progress({
                 name={stats.name}
                 sim={sim}
               />
-              <LpChart series={q.series} />
+
               <ChampionPool
                 pool={q.pool}
                 ok={q.history_ok}
@@ -504,8 +510,8 @@ export function Progress({
               )}
               <p>
                 Até 10 partidas da fila no histórico consultado. O sinal +
-                indica uma sequência que pode ser maior. A sessão começa na
-                primeira leitura desde a abertura do Nexus.
+                indica uma sequência que pode ser maior. O placar de hoje
+                reinicia à meia-noite no horário local.
               </p>
             </>
           )}

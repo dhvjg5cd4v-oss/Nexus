@@ -1,8 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
+  Bell,
+  UserRound,
+  Monitor,
+  BookOpen,
+  Timer,
+  PanelsTopLeft,
+  CircleCheck,
+  ChevronRight,
+  ArrowRight,
+  Sparkles,
   Palette,
   LayoutGrid,
   TrendingUp,
@@ -28,6 +38,8 @@ import {
   defaultOverlay,
   type Options,
 } from "./Overlay";
+import { Today } from "./Today";
+import "./shell.css";
 import crest from "./crest.svg";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
@@ -133,7 +145,7 @@ const initial = {
   diagnostic: "Aguardando cliente",
 };
 async function get(url: string) {
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
   if (!r.ok) throw Error();
   return r.json();
 }
@@ -156,66 +168,161 @@ function App() {
     [query, search] = useState(""),
     [role, route] = useState<keyof typeof roles | null>(null),
     [filter, show] = useState("");
+  const currentPage = useRef(0),
+    saved = useRef(defaults),
+    writes = useRef(Promise.resolve()),
+    editNo = useRef(0);
+  const [catalogError, catalogFail] = useState(false),
+    [attempt, retry] = useState(0);
+  const [syncError, syncFail] = useState(false);
   const [hud, setHud] = useState({ visible: false, shortcut: false });
   function nav(i: number) {
+    currentPage.current = i;
     go(i);
+    window.scrollTo(0, 0);
     search("");
     show("");
     fail("");
   }
   useEffect(() => {
     if (!desktop) return;
-    let profile = -1;
-    async function sync(first = false) {
+    let profile: number | null = null,
+      seen: number | null = null,
+      logId: number | null = null;
+    let stopped = false,
+      busy = false,
+      priorStatus = "",
+      priorLive = "",
+      priorHud = "";
+    async function sync() {
+      if (stopped || busy || document.hidden) return;
+      busy = true;
       try {
         const res = await invoke<{
           hud: typeof hud;
-          progress: Stats;
+          progress: Stats | null;
+          revision: number;
+          live: Stats["live"];
           paused: boolean;
-          config: Config;
+          config: Config | null;
           status: typeof initial;
-          logs: Logs;
-        }>("snapshot");
-        if (profile !== res.config.profile_id) {
+          logs: Logs | null;
+          logId: number | null;
+        }>("snapshot", {
+          profile,
+          seen,
+          logId,
+          dashboard: currentPage.current === 0,
+        });
+        if (stopped) return;
+        if (res.config) {
+          if (profile === null) simulate(res.paused);
           profile = res.config.profile_id;
+          saved.current = res.config;
+          editNo.current++;
           route(null);
           setMode(null);
           search("");
+          show("");
           set(res.config);
           loaded(true);
         }
-        status(res.status);
-        setStats(res.progress);
-        setHud(res.hud);
-        if (first) simulate(res.paused);
-        history(res.logs);
+        seen = res.revision;
+        if (res.logs) {
+          history(res.logs);
+          logId = res.logId;
+        }
+        const state = JSON.stringify(res.status),
+          now = JSON.stringify(res.live),
+          overlay = JSON.stringify(res.hud);
+        if (state !== priorStatus) status(res.status);
+        if (overlay !== priorHud) setHud(res.hud);
+        if (res.progress) setStats(res.progress);
+        else if (now !== priorLive)
+          setStats((old) => (old ? { ...old, live: res.live } : null));
+        priorStatus = state;
+        priorLive = now;
+        priorHud = overlay;
+        syncFail(false);
       } catch {
-        fail("Não foi possível ler o estado local.");
+        if (!stopped) syncFail(true);
+      } finally {
+        busy = false;
       }
     }
-    sync(true);
-    const timer = setInterval(() => {
-      if (!document.hidden) sync();
-    }, 2000);
+    void sync();
+    const timer = setInterval(sync, 2000);
+    document.addEventListener("visibilitychange", sync);
     isEnabled()
       .then(boot)
       .catch(() => fail("Inicialização indisponível"));
-    return () => clearInterval(timer);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
   useEffect(() => {
-    get(cdn + "/api/versions.json")
-      .then(async ([v]) => {
-        patch(v);
+    let active = true;
+    catalogFail(false);
+    async function catalog() {
+      const [v] = await get(cdn + "/api/versions.json");
+      if (!active || !/^\d+\.\d+\.\d+$/.test(v)) throw Error();
+      patch(v);
+      try {
         localStorage.setItem("hud.version", v);
-        const data = await get(cdn + "/cdn/" + v + "/data/pt_BR/champion.json");
-        list(
-          Object.values<Champ>(data.data).sort((a, b) =>
-            a.name.localeCompare(b.name),
-          ),
+      } catch {}
+      let cached: Champ[] = [];
+      try {
+        const entry = JSON.parse(
+          localStorage.getItem("nexus.catalog") || "null",
         );
-      })
-      .catch(() => patch("erro"));
-  }, []);
+        if (
+          entry?.version === v &&
+          Array.isArray(entry.items) &&
+          entry.items.every(
+            (x: Champ) =>
+              typeof x?.name === "string" &&
+              typeof x.id === "string" &&
+              Array.isArray(x.tags),
+          )
+        )
+          cached = entry.items;
+      } catch {}
+      if (cached.length) {
+        list(cached);
+        return;
+      }
+      const data = await get(cdn + "/cdn/" + v + "/data/pt_BR/champion.json");
+      if (!active) return;
+      const items = Object.values<Champ>(data.data)
+        .map(({ name, key, id, title, tags }) => ({
+          name,
+          key,
+          id,
+          title,
+          tags,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+      if (!items.length) throw Error();
+      list(items);
+      try {
+        localStorage.setItem(
+          "nexus.catalog",
+          JSON.stringify({ version: v, items }),
+        );
+      } catch {}
+    }
+    catalog().catch(() => {
+      if (active) {
+        catalogFail(true);
+        patch("erro");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
   const s = sim
     ? {
         ...initial,
@@ -241,25 +348,45 @@ function App() {
         JSON.stringify({ options: c.overlay, phase: s.phase, sim: true }),
       );
   }, [sim, s.phase, c.overlay]);
-  const champ = (id: number) => champions.find((x) => +x.key === id),
+  const byId = useMemo(
+    () => new Map(champions.map((x) => [+x.key, x])),
+    [champions],
+  );
+  const champ = (id: number) => byId.get(id),
     name = (id: number) => champ(id)?.name || (id ? "#" + id : "—");
   function change(delta: Partial<Config>) {
     const config = { ...c, ...delta };
     set(config);
-    if (desktop)
-      invoke("save", { config }).catch(() =>
-        fail("Falha ao salvar. Confira as configurações antes de continuar."),
-      );
+    if (error.startsWith("Falha ao salvar")) fail("");
+    if (!desktop) return;
+    const edit = ++editNo.current;
+    writes.current = writes.current.then(async () => {
+      if (saved.current.profile_id !== config.profile_id) return;
+      try {
+        await invoke("save", { config });
+        if (saved.current.profile_id === config.profile_id)
+          saved.current = config;
+      } catch {
+        if (edit === editNo.current) {
+          set(saved.current);
+          fail("Falha ao salvar. Os últimos ajustes salvos foram restaurados.");
+        }
+      }
+    });
   }
 
   const picks = mode && role ? c[mode][role] || [] : [];
   function update(ids: number[]) {
     if (mode && role) change({ [mode]: { ...c[mode], [role]: ids } });
   }
-  const results = champions.filter(
-    (x) =>
-      x.name.toLowerCase().includes(query.trim().toLowerCase()) &&
-      (!filter || x.tags.includes(filter)),
+  const results = useMemo(
+    () =>
+      champions.filter(
+        (x) =>
+          x.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+          (!filter || x.tags.includes(filter)),
+      ),
+    [query, filter, champions],
   );
   function portrait(x: Champ | undefined) {
     if (!x) return null;
@@ -272,21 +399,41 @@ function App() {
       />
     );
   }
-  const controls = (Object.keys(autos) as (keyof typeof autos)[]).map((k) => (
-    <div className="line" key={k}>
-      <div>
-        <b>{autos[k][0]}</b>
-        <small>{autos[k][1]}</small>
+  const autoKeys = [
+    "accept",
+    "pre_pick",
+    "auto_pick",
+    "auto_ban",
+    "auto_runes",
+    "auto_spells",
+  ] as const;
+  const autoIcons = {
+    accept: CircleCheck,
+    pre_pick: MapPin,
+    auto_pick: Crosshair,
+    auto_ban: Ban,
+    auto_runes: BookOpen,
+    auto_spells: Sparkles,
+  };
+  const controls = autoKeys.map((k) => {
+    const Icon = autoIcons[k];
+    return (
+      <div className="line autoRow" key={k}>
+        <Icon size={17} />
+        <div>
+          <b>{autos[k][0]}</b>
+          <small>{autos[k][1]}</small>
+        </div>
+        <button
+          className="switch"
+          role="switch"
+          aria-checked={c[k]}
+          aria-label={autos[k][0]}
+          onClick={() => change({ [k]: !c[k] })}
+        />
       </div>
-      <button
-        className="switch"
-        role="switch"
-        aria-checked={c[k]}
-        aria-label={autos[k][0]}
-        onClick={() => change({ [k]: !c[k] })}
-      />
-    </div>
-  ));
+    );
+  });
   function logView(n: number) {
     const rows = (sim ? events : logs).slice(0, n);
     return (
@@ -294,11 +441,29 @@ function App() {
         <h3>
           <Activity size={17} /> Diagnósticos
         </h3>
-        {s.diagnostic}
-        <p>
-          Instalação {s.installed ? "localizada" : "não detectada"} • Cliente{" "}
-          {s.version || "—"} • Data Dragon {version}
-        </p>
+        <div className="checks">
+          <div>
+            <span>Cliente LoL</span>
+            <b>
+              {sim
+                ? "Simulado"
+                : s.online
+                  ? s.version || "Conectado"
+                  : s.detected
+                    ? "Detectado"
+                    : s.installed
+                      ? "Instalado"
+                      : "Não detectado"}
+            </b>
+          </div>
+          <div>
+            <span>Data Dragon</span>
+            <b>
+              {version === "erro" ? "Indisponível" : version || "Carregando…"}
+            </b>
+          </div>
+        </div>
+        <p className="reason">{s.diagnostic}</p>
         <b>Eventos recentes</b>
         <div className="events">
           {rows.length ? (
@@ -319,7 +484,19 @@ function App() {
     ? "Perfil " + c.profile_id
     : "Perfil inicial";
   const playing = s.phase === "InProgress";
-  const data = sim ? sample(playing) : stats;
+  const data = useMemo(
+    () => (sim ? sample(playing) : stats),
+    [sim, playing, stats],
+  );
+  const player = c.overlay.streamer
+    ? c.overlay.alias.trim() || "Jogador"
+    : data?.name || "Sem conexão";
+  const phaseName =
+    phases[s.phase] ||
+    s.phase ||
+    (s.detected ? "Conectando…" : "Aguardando cliente");
+  const draft = s.phase === "ChampSelect" || playing;
+  const active = autoKeys.filter((key) => c[key]).length;
   const panel = (
     <Progress
       sim={sim}
@@ -339,12 +516,13 @@ function App() {
         <h2>
           <img src={crest} alt="" width="38" /> NEXUS
         </h2>
-        <label>ESPAÇO DE JOGO</label>
+        <label>MENU PRINCIPAL</label>
         {pages.map((p, i) => {
           const Icon = icons[i];
           return (
             <button
               key={p}
+              aria-current={page === i ? "page" : undefined}
               className={page === i ? "active" : ""}
               onClick={() => nav(i)}
             >
@@ -353,13 +531,59 @@ function App() {
             </button>
           );
         })}
+        <div className="account">
+          <div className="avatar">
+            <UserRound size={19} />
+            {!c.overlay.streamer &&
+              data?.icon != null &&
+              version &&
+              version !== "erro" && (
+                <img
+                  key={data.icon}
+                  alt=""
+                  src={
+                    cdn +
+                    "/cdn/" +
+                    version +
+                    "/img/profileicon/" +
+                    data.icon +
+                    ".png"
+                  }
+                  onError={(e) => (e.currentTarget.hidden = true)}
+                />
+              )}
+          </div>
+          <div>
+            <b title={player}>{player}</b>
+            <small>{profileLabel}</small>
+          </div>
+        </div>
         <footer>
-          <Radio size={18} /> Nexus • v{appVersion}
+          <Radio size={14} />
+          Nexus v{appVersion}
         </footer>
       </aside>
       <main>
         <header>
           <h1>{pages[page]}</h1>
+          {page !== 2 && page !== 3 && (
+            <button
+              className="overlayLink"
+              title="Ctrl + Shift + F10"
+              onClick={() =>
+                desktop
+                  ? invoke("compact").catch(() => fail("Overlay indisponível."))
+                  : window.open(
+                      "?compact=1",
+                      "progress",
+                      "width=540,height=620",
+                    )
+              }
+            >
+              <PanelsTopLeft size={16} />
+              {hud.visible ? "Ocultar overlay" : "Mostrar overlay"}
+            </button>
+          )}
           <span className={"badge" + (!sim && !s.online ? " offline" : "")}>
             <i />
             {sim
@@ -371,9 +595,26 @@ function App() {
                   : "Desconectado"}
           </span>
         </header>
-        {error && <p className="notice">{error}</p>}
+        {syncError && (
+          <p className="notice" role="alert">
+            Não foi possível atualizar o estado do Nexus. Tentando reconectar…
+          </p>
+        )}
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+        {catalogError && (page === 1 || page === 2) && (
+          <div className="notice line">
+            Catálogo de campeões indisponível.
+            <button onClick={() => retry((n) => n + 1)}>
+              Tentar novamente
+            </button>
+          </div>
+        )}
         {sim && (
-          <div className="line notice">
+          <div className="line notice demo">
             <FlaskConical size={18} />
             {desktop
               ? "Simulação de fases • ajustes persistem"
@@ -387,7 +628,7 @@ function App() {
                     new Date().toLocaleTimeString(),
                     Object.values(phases)[n + 1],
                   ],
-                  ...events,
+                  ...events.slice(0, 99),
                 ]);
               }}
             >
@@ -395,17 +636,7 @@ function App() {
             </button>
           </div>
         )}
-        <fieldset disabled={!ready}>
-          {(page === 0 || page === 1) && desktop && (
-            <div className="profileTag">
-              {profileLabel} ·{" "}
-              {stats?.name && !sim
-                ? c.overlay.streamer
-                  ? c.overlay.alias.trim() || "Jogador"
-                  : stats.name
-                : "Sem conta conectada"}
-            </div>
-          )}
+        <fieldset disabled={!ready || syncError}>
           {!sim && s.online && !!s.version && s.version !== c.reviewed && (
             <section>
               <b>Envio de ações bloqueado • versão {s.version}</b>
@@ -424,75 +655,88 @@ function App() {
           {page === 0 && (
             <>
               {playing && <LiveStats live={data?.live ?? null} />}
-              <article>
-                <label>FASE ATUAL</label>
-                <h1>
-                  {phases[s.phase] ||
-                    s.phase ||
-                    (s.detected
-                      ? "Conectando ao cliente"
-                      : "Aguardando cliente")}
-                </h1>
-                <span>
-                  {sim
-                    ? "Cenário de teste"
-                    : s.online
-                      ? "League of Legends • " +
-                        (s.version || "Somente leitura")
-                      : s.diagnostic}
-                </span>
-                <div className="stats">
-                  {[
-                    ["Campeão", name(s.champion)],
-
-                    ["Primeiro pick", name(c.roles[s.role]?.[0] || 0)],
-                    ["Primeiro ban", name(c.bans[s.role]?.[0] || 0)],
-                    ["Rota", roles[s.role as keyof typeof roles] || "—"],
-                  ].map(([t, v]) => (
-                    <div key={t}>
-                      <small>{t}</small>
-                      <b>{v}</b>
+              <div className="homeGrid">
+                <article className="phaseCard">
+                  <label>
+                    <Radio size={15} /> FASE ATUAL
+                  </label>
+                  <h1>{phaseName}</h1>
+                  {draft ? (
+                    <div className="draftInfo">
+                      {[
+                        ["Campeão", name(s.champion)],
+                        ["Rota", roles[s.role as keyof typeof roles] || "—"],
+                        ["Pick", name(c.roles[s.role]?.[0] || 0)],
+                        ["Ban", name(c.bans[s.role]?.[0] || 0)],
+                      ].map(([key, val]) => (
+                        <div key={key}>
+                          <small>{key}</small>
+                          <b>{val}</b>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </article>
-              <div className="cols">
-                <section>
+                  ) : (
+                    <p>
+                      {sim
+                        ? "Simulação local"
+                        : s.online
+                          ? "League of Legends · " +
+                            (s.version || "Somente leitura")
+                          : "Abra o League of Legends para conectar."}
+                    </p>
+                  )}
+                  <button onClick={() => nav(1)}>
+                    Configurar Script <ArrowRight size={15} />
+                  </button>
+                </article>
+                <Today data={data} open={() => nav(2)} />
+                <section className="automation">
                   <h3>
-                    <Zap size={17} /> Automações{" "}
+                    <Zap size={18} />
+                    Automações{" "}
+                    <span className="total">{active} de 6 ativas</span>
                   </h3>
                   {controls}
-                  {(["delay", "pick_delay", "ban_delay"] as const).map(
-                    (key, i) => (
-                      <div className="line" key={key}>
-                        <span id={key}>
-                          Atraso do Auto {["Accept", "Pick", "Ban"][i]} (ms)
-                        </span>
-                        <input
-                          type="number"
-                          aria-labelledby={key}
-                          min="0"
-                          max="10000"
-                          step="100"
-                          value={c[key]}
-                          onChange={(e) =>
-                            change({
-                              [key]: Math.floor(
-                                Math.max(
-                                  0,
-                                  Math.min(10000, Number(e.target.value) || 0),
+                  <details className="timers">
+                    <summary>
+                      <Timer size={16} />
+                      Ajustar atrasos <ChevronRight size={16} />
+                    </summary>
+                    {(["delay", "pick_delay", "ban_delay"] as const).map(
+                      (key, i) => (
+                        <div className="line" key={key}>
+                          <span id={key}>
+                            Atraso do Auto {["Accept", "Pick", "Ban"][i]} (ms)
+                          </span>
+                          <input
+                            type="number"
+                            aria-labelledby={key}
+                            min="0"
+                            max="10000"
+                            step="100"
+                            value={c[key]}
+                            onChange={(e) =>
+                              change({
+                                [key]: Math.floor(
+                                  Math.max(
+                                    0,
+                                    Math.min(
+                                      10000,
+                                      Number(e.target.value) || 0,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            })
-                          }
-                        />
-                      </div>
-                    ),
-                  )}
-                  <small>
-                    Até 10 segundos a partir do início observado de cada turno.
-                    O pré-pick continua imediato.
-                  </small>
+                              })
+                            }
+                          />
+                        </div>
+                      ),
+                    )}
+                    <small>
+                      Até 10 segundos a partir do início observado de cada
+                      turno. O pré-pick continua imediato.
+                    </small>
+                  </details>
                 </section>
                 {logView(100)}
               </div>
@@ -691,14 +935,58 @@ function App() {
                     </div>
                   </>
                 ) : (
-                  <div className="empty">
-                    {role ? <Crosshair size={36} /> : <Route size={36} />}
-                    <h3>{role ? roles[role] : "Summoner’s Rift"}</h3>
+                  <div className="plans">
+                    <h3>
+                      <Route size={18} />
+                      Prioridades por rota
+                    </h3>
                     <p>
-                      {role
-                        ? "Escolha Pick ou Ban para montar a lista desta rota."
-                        : "Selecione uma rota no mapa para configurar suas escolhas e banimentos."}
+                      Escolha uma rota no mapa ou edite a primeira opção de cada
+                      lista abaixo.
                     </p>
+                    <div className="planLine">
+                      <small>Rota</small>
+                      <small>Primeiro pick</small>
+                      <small>Primeiro ban</small>
+                    </div>
+                    {(Object.keys(roles) as (keyof typeof roles)[]).map(
+                      (key) => (
+                        <div
+                          key={key}
+                          className={
+                            "planLine" + (role === key ? " selected" : "")
+                          }
+                        >
+                          <b>{roles[key]}</b>
+                          {(["roles", "bans"] as const).map((kind) => {
+                            const id = c[kind][key]?.[0],
+                              item = champ(id),
+                              label = kind === "roles" ? "Pick" : "Ban";
+                            return (
+                              <button
+                                key={kind}
+                                aria-label={label + " de " + roles[key]}
+                                onClick={() => {
+                                  route(key);
+                                  setMode(kind);
+                                  search("");
+                                  show("");
+                                }}
+                              >
+                                {id ? (
+                                  portrait(item)
+                                ) : kind === "roles" ? (
+                                  <Crosshair size={14} />
+                                ) : (
+                                  <Ban size={14} />
+                                )}
+                                <span>{id ? name(id) : label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ),
+                    )}
                   </div>
                 )}
               </section>
@@ -717,17 +1005,18 @@ function App() {
             />
           )}
           {page === 4 && (
-            <Updates
-              blocked={
-                live.online &&
-                !["None", "Lobby", "EndOfGame"].includes(live.phase)
-              }
-            />
-          )}
-          {page === 4 && (
-            <>
+            <div className="settingsGrid">
+              <Updates
+                blocked={
+                  live.online &&
+                  !["None", "Lobby", "EndOfGame"].includes(live.phase)
+                }
+              />
               <section>
-                <h3>Perfis por conta</h3>
+                <h3>
+                  <UserRound size={18} />
+                  Perfis por conta
+                </h3>
                 <b>
                   {profileLabel} ·{" "}
                   {stats?.name && !sim
@@ -750,7 +1039,10 @@ function App() {
                 </small>
               </section>
               <section>
-                <h3>Notificações do Windows</h3>
+                <h3>
+                  <Bell size={18} />
+                  Notificações do Windows
+                </h3>
                 {(Object.keys(alerts) as (keyof typeof alerts)[]).map((k) => (
                   <div className="line" key={k}>
                     {alerts[k]}
@@ -781,45 +1073,53 @@ function App() {
                   Testar notificação
                 </button>
               </section>
-            </>
-          )}
-          {page === 4 && (
-            <section>
-              <div className="line">
-                Simulação de fases
-                <button
-                  disabled={!desktop}
-                  onClick={async () => {
-                    await invoke("pause", { value: !sim });
-                    simulate(!sim);
-                  }}
-                >
-                  {sim ? "Encerrar" : "Iniciar"}
-                </button>
-              </div>
-              <div className="line">
-                Iniciar com o Windows
-                <button
-                  disabled={!desktop}
-                  onClick={() =>
-                    (start ? disable() : enable())
-                      .then(() => boot(!start))
-                      .catch(() => fail("Falha ao alterar inicialização"))
-                  }
-                >
-                  {start ? "Desativar" : "Ativar"}
-                </button>
-              </div>
-              <p>Pasta do LeagueClient.exe • vazio para detecção automática</p>
-              <input
-                value={c.folder}
-                onChange={(e) => change({ folder: e.target.value })}
-              />
-              <p>
-                Fechar a janela mantém o Nexus na bandeja. Use Sair para
-                encerrar.
-              </p>
-            </section>
+              <section>
+                <h3>
+                  <Monitor size={18} />
+                  Aplicativo
+                </h3>
+                <div className="line">
+                  Simulação de fases
+                  <button
+                    disabled={!desktop}
+                    onClick={async () => {
+                      try {
+                        await invoke("pause", { value: !sim });
+                        simulate(!sim);
+                      } catch {
+                        fail("Não foi possível alterar a simulação.");
+                      }
+                    }}
+                  >
+                    {sim ? "Encerrar" : "Iniciar"}
+                  </button>
+                </div>
+                <div className="line">
+                  Iniciar com o Windows
+                  <button
+                    disabled={!desktop}
+                    onClick={() =>
+                      (start ? disable() : enable())
+                        .then(() => boot(!start))
+                        .catch(() => fail("Falha ao alterar inicialização"))
+                    }
+                  >
+                    {start ? "Desativar" : "Ativar"}
+                  </button>
+                </div>
+                <p>
+                  Pasta do LeagueClient.exe • vazio para detecção automática
+                </p>
+                <input
+                  value={c.folder}
+                  onChange={(e) => change({ folder: e.target.value })}
+                />
+                <p>
+                  Fechar a janela mantém o Nexus na bandeja. Use Sair para
+                  encerrar.
+                </p>
+              </section>
+            </div>
           )}
           {page !== 1 && (
             <p className="warning">

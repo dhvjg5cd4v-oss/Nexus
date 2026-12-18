@@ -18,12 +18,44 @@ use tokio_tungstenite::{
 const CA: &[u8] = include_bytes!("../riot.pem");
 const SESSION: &str = "/lol-champ-select/v1/session";
 pub struct State {
+    pub revision: u64,
     pub notices: tokio::sync::mpsc::Sender<&'static str>,
     pub paused: bool,
     pub db: Store,
     pub config: Config,
     pub status: Status,
     pub progress: crate::progress::Progress,
+}
+impl State {
+    pub fn replace_progress(&mut self, value: crate::progress::Progress) {
+        self.progress = value;
+        self.revision = self.revision.wrapping_add(1);
+    }
+    // Live scores change more frequently than the full history and reports.
+    pub fn snapshot(
+        &self,
+        seen: Option<u64>,
+        profile: Option<i64>,
+        log_id: Option<i64>,
+        dashboard: bool,
+    ) -> rusqlite::Result<Value> {
+        let latest = if dashboard {
+            Some(self.db.latest_log()?)
+        } else {
+            None
+        };
+        let logs = if dashboard && latest != log_id {
+            Some(self.db.recent()?)
+        } else {
+            None
+        };
+        Ok(serde_json::json!({
+            "progress":(seen!=Some(self.revision)).then_some(&self.progress),
+            "revision":self.revision,"live":self.progress.live,
+            "config":(profile!=Some(self.config.profile_id)).then_some(&self.config),
+            "paused":self.paused,"status":self.status,"logs":logs,"logId":latest
+        }))
+    }
 }
 pub type Shared = Arc<Mutex<State>>;
 mod discovery;
@@ -214,7 +246,12 @@ pub async fn monitor(shared: Shared) {
                 Err(_) => "Sem acesso ao arquivo de conexão. Confira as permissões da pasta".into(),
             },
         };
-        shared.lock().unwrap().progress = Default::default();
+        {
+            let mut state = shared.lock().unwrap();
+            if !state.progress.account.is_empty() || state.progress.live.is_some() {
+                state.replace_progress(Default::default());
+            }
+        }
         publish(&shared, s);
         tokio::time::sleep(Duration::from_secs(4)).await
     }

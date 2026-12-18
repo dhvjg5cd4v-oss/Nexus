@@ -92,20 +92,22 @@ pub fn setup(app: &AppHandle, shared: Shared) -> tauri::Result<()> {
         ..Default::default()
     });
     let position = shared.lock().unwrap().db.overlay_position().ok().flatten();
-    if let Some((x, y)) = position {
-        if window.available_monitors()?.iter().any(|m| {
-            let a = m.work_area();
-            x >= a.position.x
-                && y >= a.position.y
-                && x + 90 < a.position.x + a.size.width as i32
-                && y + 40 < a.position.y + a.size.height as i32
-        }) {
-            window.set_position(PhysicalPosition::new(x, y))?;
-        } else {
-            window.center()?;
-        }
-    } else {
-        window.center()?;
+    let restored = position.is_some_and(|(x, y)| {
+        window
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .any(|m| {
+                let a = m.work_area();
+                x >= a.position.x
+                    && y >= a.position.y
+                    && x.saturating_add(90) < a.position.x.saturating_add_unsigned(a.size.width)
+                    && y.saturating_add(40) < a.position.y.saturating_add_unsigned(a.size.height)
+            })
+            && window.set_position(PhysicalPosition::new(x, y)).is_ok()
+    });
+    if !restored {
+        let _ = window.center();
     }
     tauri::async_runtime::spawn(run(app.clone(), shared, window));
     Ok(())

@@ -125,6 +125,7 @@ async fn poll_scores(shared: &Shared) {
 async fn poll_rank(client: &Client, shared: &Shared) {
     let mut next = Instant::now();
     let mut previous = String::new();
+    let mut profile_due = Instant::now();
     let mut last_day = String::new();
     let profile = "/lol-summoner/v1/current-summoner";
     loop {
@@ -135,22 +136,32 @@ async fn poll_rank(client: &Client, shared: &Shared) {
                 state.db.local_day().unwrap_or_default(),
             )
         };
-        let me = if !phase.is_empty() {
+        let refresh = day != last_day
+            || Instant::now() >= next
+            || (phase != previous && matches!(phase.as_str(), "EndOfGame" | "Lobby" | "None"));
+        let check = refresh || phase != previous || Instant::now() >= profile_due;
+        let me = if !phase.is_empty() && check {
+            profile_due = Instant::now()
+                + Duration::from_secs(match phase.as_str() {
+                    "InProgress" | "GameStart" | "Reconnect" => 45,
+                    "ReadyCheck" | "ChampSelect" => 15,
+                    _ => 6,
+                });
             client.get(profile).await.unwrap_or_default()
         } else {
             Value::Null
         };
         let changed = me["puuid"]
             .as_str()
-            .is_some_and(|id| id != shared.lock().unwrap().progress.account);
-        if !phase.is_empty()
-            && (changed
-                || day != last_day
-                || Instant::now() >= next
-                || (phase != previous && matches!(phase.as_str(), "EndOfGame" | "Lobby" | "None")))
-        {
+            .is_some_and(|id| !id.is_empty() && id != shared.lock().unwrap().progress.account);
+        if !phase.is_empty() && (changed || refresh) {
             last_day = day;
-            next = Instant::now() + Duration::from_secs(if phase == "EndOfGame" { 10 } else { 45 });
+            next = Instant::now()
+                + Duration::from_secs(match phase.as_str() {
+                    "EndOfGame" => 10,
+                    "InProgress" => 180,
+                    _ => 45,
+                });
 
             let mut data = None;
             if let Some(account) = me["puuid"].as_str().filter(|s| !s.is_empty()) {
@@ -227,7 +238,7 @@ async fn poll_rank(client: &Client, shared: &Shared) {
                 q.goal = state.db.goal(&new.account, id).unwrap_or_default();
             }
             new.live = state.progress.live.take();
-            state.progress = new;
+            state.replace_progress(new);
         }
         previous = phase;
         tokio::time::sleep(Duration::from_secs(3)).await;

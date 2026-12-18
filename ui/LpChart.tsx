@@ -44,10 +44,7 @@ export function LpChart({ series }: { series: Reading[] }) {
         ))}
       </div>
       {samples.length < 2 ? (
-        <p>
-          Aguardando duas leituras neste período. O gráfico começa a registrar
-          na versão 0.4.0.
-        </p>
+        <p>O gráfico aparecerá após duas leituras de LP neste período.</p>
       ) : (
         <>
           <div className="chartValue">

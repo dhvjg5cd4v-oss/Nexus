@@ -94,6 +94,10 @@ impl Store {
         )?;
         Ok(())
     }
+    pub fn latest_log(&self) -> Result<i64> {
+        self.0
+            .query_row("SELECT COALESCE(MAX(id),0) FROM logs", [], |r| r.get(0))
+    }
     pub fn recent(&self) -> Result<Vec<(String, String)>> {
         let mut stmt = self
             .0
