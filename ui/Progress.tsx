@@ -16,8 +16,17 @@ type Live = {
   gold: number | null;
   kda: Kda;
 };
-type Game = { champion: number; win: boolean; kda: Kda };
+import {
+  MatchReport,
+  RecordBook,
+  playedAt,
+  example,
+  exampleRecords,
+  type Game,
+  type Records,
+} from "./MatchReport";
 type Queue = {
+  records: Records;
   goal: Goal | null;
   points: number | null;
   pool: Champion[];
@@ -47,6 +56,7 @@ export const compact = isTauri()
 const signed = (n: number | null) => (n == null ? "—" : (n > 0 ? "+" : "") + n);
 export function sample(playing: boolean): Stats {
   const queue = (flex: boolean): Queue => ({
+    records: exampleRecords(flex),
     goal: null,
     points: flex ? 1234 : 2478,
     pool: [
@@ -71,6 +81,7 @@ export function sample(playing: boolean): Stats {
     streak: flex ? 0 : 4,
     ongoing: false,
     games: [103, 99, 103, 50, 99, 103, 103, 50, 99, 103].map((champion, i) => ({
+      ...example(i),
       champion,
       win: flex ? i % 2 === 1 : ![4, 7, 9].includes(i),
       kda: [10 - i, 3, 7 + i],
@@ -158,6 +169,13 @@ export function Progress({
   version: string;
   champ: (id: number) => { id: string; name: string } | undefined;
 }) {
+  const [tab, show] = useState(0);
+  const [selection, setSelection] = useState<{
+    name: string;
+    queue: number;
+    date: number | null;
+    index: number;
+  } | null>(null);
   const [index, choose] = useState(() =>
       localStorage.getItem("progress.queue") === "1" ? 1 : 0,
     ),
@@ -172,6 +190,26 @@ export function Progress({
   const q = stats?.queues[index],
     n = q?.games.length || 0,
     w = q?.games.filter((x) => x.win).length || 0;
+  const selected =
+    selection &&
+    selection.name === stats?.name &&
+    selection.queue === index &&
+    q
+      ? selection.date != null
+        ? Math.max(
+            0,
+            q.games.findIndex((g) => g.date === selection.date),
+          )
+        : selection.index
+      : 0;
+  function select(i: number) {
+    if (stats && q)
+      setSelection(
+        i === 0
+          ? null
+          : { name: stats.name, queue: index, date: q.games[i].date, index: i },
+      );
+  }
   const cdn = "https://ddragon.leagueoflegends.com/cdn/" + version + "/img/";
   return (
     <div className="progress">
@@ -203,6 +241,23 @@ export function Progress({
           </button>
         )}
       </div>
+      {!compact && (
+        <div className="tools reportTabs">
+          {["Visão geral", "Pós-partida", "Recordes"].map((label, i) => (
+            <button
+              key={i}
+              className={tab === i ? "active" : ""}
+              aria-pressed={tab === i}
+              onClick={() => {
+                show(i);
+                if (i === 1) setSelection(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {error && <p>Não foi possível abrir a janela.</p>}
       {playing && <LiveStats live={stats?.live ?? null} />}
       {!stats?.name || !q ? (
@@ -211,6 +266,16 @@ export function Progress({
             ? "Aguardando perfil do jogador…"
             : "Abra o League of Legends e entre na sua conta."}
         </section>
+      ) : tab === 1 ? (
+        <MatchReport
+          games={q.games}
+          selected={selected}
+          select={select}
+          champ={champ}
+          cdn={cdn}
+        />
+      ) : tab === 2 ? (
+        <RecordBook records={q.records} champ={champ} cdn={cdn} />
       ) : (
         <>
           <section className="player">
@@ -319,21 +384,34 @@ export function Progress({
                 <section>
                   <h3>Partidas recentes</h3>
                   <small>
-                    Mais recentes primeiro · abates / mortes / assistências
+                    Horário local de início · abates / mortes / assistências.
+                    Clique para ver o relatório.
                   </small>
                   {q.games.map((g, i) => {
                     const x = champ(g.champion);
                     return (
-                      <div className="line result" key={i}>
+                      <button
+                        className="line result recentGame"
+                        key={i}
+                        title="Ver relatório"
+                        onClick={() => {
+                          select(i);
+                          show(1);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
                         {x && (
                           <img alt="" src={cdn + "champion/" + x.id + ".png"} />
                         )}
-                        <b>{x?.name || "#" + g.champion}</b>
+                        <div>
+                          <b>{x?.name || "#" + g.champion}</b>
+                          <small>{playedAt(g.date)}</small>
+                        </div>
                         <span className={g.win ? "won" : "lost"}>
                           {g.win ? "Vitória" : "Derrota"}
                         </span>
                         <b>{g.kda?.join(" / ") ?? "—"}</b>
-                      </div>
+                      </button>
                     );
                   })}
                 </section>

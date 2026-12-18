@@ -1,6 +1,6 @@
 {
   "productName": "Nexus",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "identifier": "br.nexus.companion",
   "build": {
     "beforeDevCommand": "npm run dev",

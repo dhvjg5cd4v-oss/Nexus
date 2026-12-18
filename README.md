@@ -1,4 +1,4 @@
-# Nexus 0.5.0
+# Nexus 0.6.0
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -45,6 +45,14 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 Selecione Solo/Duo ou Flex em **Progresso**. A janela compacta compartilha essa escolha e fica acima de janelas comuns. Tela cheia exclusiva pode ocultá-la. A seção ao vivo acompanha a partida atual independentemente do filtro do histórico.
 
+### Pós-partida e recordes
+
+Em **Progresso → Visão geral → Partidas recentes**, cada partida mostra a data e a hora local de início. Clique nela ou abra **Pós-partida** para analisar o último jogo disponível. O seletor permite consultar até dez partidas da fila. Os dados podem demorar a aparecer até o cliente atualizar o histórico.
+
+O relatório compara KDA, farm total, CS por minuto, dano a campeões, ouro obtido e visão com as médias de até dez jogos anteriores da mesma fila. Cada indicador conta só as leituras válidas, sem incluir o jogo selecionado. Farm soma tropas e monstros. Para calcular o KDA sem mortes, o divisor é 1. A diferença é o valor da partida menos a média, sem ajuste de duração exceto no CS/min.
+
+Em **Recordes**, o Nexus mantém as melhores marcas observadas por conta e fila, incluindo a maior sequência visível no histórico e o maior aumento de LP entre leituras. O aumento pode incluir mais de uma partida. O histórico inicial cobre até 60 partidas de todos os modos. O SQLite guarda apenas o melhor valor, o horário e o campeão quando disponíveis para cada recorde. As marcas persistem entre sessões e temporadas. O relatório usa o histórico disponível em memória.
+
 ### Meta de elo
 
 Em **Progresso → Definir meta**, escolha o elo, a divisão, o LP alvo e o ganho esperado por vitória. O valor inicial sugerido é 20 LP e pode ser ajustado. A estimativa arredonda para cima o LP restante dividido pelo ganho informado. Ela pressupõe vitórias consecutivas e ganho constante. A barra mede o avanço desde a definição do alvo. Acima de Mestre, defina a meta em LP, pois os cortes de Grão-Mestre e Desafiante variam.
@@ -89,6 +97,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 0.6.0, testes sintéticos cobrem a comparação de partidas, dados parciais, recordes, isolamento de contas e filas e exclusão de remakes. A interface foi testada no Chromium com o fuso de São Paulo e dados simulados.
+
 Na 0.5.0, testes Rust cobrem isolamento das metas, dados incompletos, resultados sem mortes, remakes e a separação entre o resumo e o Champion Pool. A simulação no Chromium verificou edição, troca de fila, cálculo de vitórias, filtros e ordenação.
 
 Na 0.4.0, testes Rust verificaram os temporizadores, a seleção confirmada, os feitiços, a migração do SQLite e a separação de filas. O Chromium exercitou o editor por campeão e os filtros do gráfico. Um teste local com HTTPS simulado conferiu os métodos, destinos e corpos de uma troca de página e uma de feitiços. Os endpoints e permissões da versão real do cliente ainda precisam de confirmação.
@@ -115,8 +125,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.5.0 release/Nexus_0.5.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.6.0 release/Nexus_0.6.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.5.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.6.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

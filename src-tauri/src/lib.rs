@@ -2,6 +2,7 @@ pub mod automation;
 pub mod lcu;
 pub mod loadout;
 pub mod progress;
+pub mod report;
 pub mod storage;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

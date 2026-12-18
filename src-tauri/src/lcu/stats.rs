@@ -139,6 +139,23 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                                 q.changes =
                                     state.db.changes(account, id, total).unwrap_or_default();
                                 q.series = state.db.series(account, id).unwrap_or_default();
+                                for w in q.series.windows(2) {
+                                    let gain = w[1].1 - w[0].1;
+                                    if gain > 0 {
+                                        crate::report::improve(
+                                            &mut q.records,
+                                            "lp",
+                                            crate::report::Best {
+                                                value: gain as f64,
+                                                champion: None,
+                                                date: Some(w[1].0 as u64 * 1000),
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            if let Ok(saved) = state.db.personal_bests(account, id, &q.records) {
+                                q.records = saved;
                             }
                         }
                     }

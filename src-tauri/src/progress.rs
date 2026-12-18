@@ -16,6 +16,7 @@ pub struct Progress {
 }
 #[derive(Serialize)]
 pub struct Queue {
+    pub records: crate::report::Records,
     pub points: Option<i64>,
     pub goal: Option<Goal>,
     pub pool: Vec<Champion>,
@@ -67,6 +68,13 @@ fn pool(games: &[Game]) -> Vec<Champion> {
 }
 #[derive(Serialize)]
 pub struct Game {
+    pub date: Option<u64>,
+    pub seconds: Option<u64>,
+    pub farm: Option<u64>,
+    pub damage: Option<u64>,
+    pub gold: Option<u64>,
+    pub vision: Option<u64>,
+    pub comparison: std::collections::BTreeMap<&'static str, crate::report::Comparison>,
     pub champion: u64,
     pub win: bool,
     pub kda: Option<[u64; 3]>,
@@ -136,6 +144,16 @@ fn game(g: &Value, me: &Value) -> Option<Game> {
     };
     let stats = &p["stats"];
     Some(Game {
+        date: g["gameCreation"].as_u64().filter(|n| *n > 0),
+        seconds: g["gameDuration"].as_u64().filter(|n| *n > 0),
+        farm: stats["totalMinionsKilled"]
+            .as_u64()
+            .zip(stats["neutralMinionsKilled"].as_u64())
+            .and_then(|(a, b)| a.checked_add(b)),
+        damage: stats["totalDamageDealtToChampions"].as_u64(),
+        gold: stats["goldEarned"].as_u64(),
+        vision: stats["visionScore"].as_u64(),
+        comparison: Default::default(),
         champion: p["championId"].as_u64()?,
         win: stats["win"].as_bool()?,
         kda: kda(stats),
@@ -224,8 +242,11 @@ impl Session {
             let streak = games.iter().take_while(|g| g.win).count();
             let ongoing = streak > 0 && streak == games.len();
             let pool = pool(&games);
+            let records = crate::report::records(&games);
+            crate::report::compare(&mut games);
             games.truncate(10);
             result.queues.push(Queue {
+                records,
                 pool,
                 goal: None,
                 points: lp.and_then(|n| points(tier, div, n)),

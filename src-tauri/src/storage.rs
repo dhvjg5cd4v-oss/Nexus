@@ -15,6 +15,7 @@ impl Store {
         }
         db.execute_batch("CREATE INDEX IF NOT EXISTS ladder_account ON ladder(account,queue,id)")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS goals(account TEXT NOT NULL, queue INTEGER NOT NULL, target INTEGER NOT NULL, gain INTEGER NOT NULL, start INTEGER NOT NULL, PRIMARY KEY(account,queue))")?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS personal_bests(account TEXT NOT NULL, queue INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(account,queue))")?;
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -109,5 +110,38 @@ impl Store {
             )?;
         }
         Ok(())
+    }
+}
+
+impl Store {
+    pub fn personal_bests(
+        &self,
+        account: &str,
+        queue: u64,
+        observed: &crate::report::Records,
+    ) -> Result<crate::report::Records> {
+        use rusqlite::OptionalExtension;
+        let raw: Option<String> = self
+            .0
+            .query_row(
+                "SELECT data FROM personal_bests WHERE account=? AND queue=?",
+                rusqlite::params![account, queue],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut saved: crate::report::Records =
+            serde_json::from_str(raw.as_deref().unwrap_or("{}"))
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        for (key, best) in observed {
+            crate::report::improve(&mut saved, key, *best);
+        }
+        let encoded = serde_json::to_string(&saved).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if !saved.is_empty() && raw.as_deref() != Some(encoded.as_str()) {
+            self.0.execute(
+                "REPLACE INTO personal_bests(account,queue,data) VALUES(?,?,?)",
+                rusqlite::params![account, queue, encoded],
+            )?;
+        }
+        Ok(saved)
     }
 }

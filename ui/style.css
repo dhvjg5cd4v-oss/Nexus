@@ -691,3 +691,101 @@ aside h2 img {
 .pool tbody tr:hover {
   background: #18232d;
 }
+.recentGame {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-radius: 0;
+}
+.recentGame:hover {
+  background: #172932;
+}
+.reportTabs {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+.reportTabs button:not(.active) {
+  background: transparent;
+  color: var(--dim);
+}
+.matchReport .tools {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.matchReport h3 {
+  margin: 0;
+}
+.matchReport select {
+  max-width: 100%;
+}
+.reportHead,
+.best > div {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+}
+.reportHead {
+  padding: 16px;
+  background: #192330;
+  border-radius: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.reportHead img {
+  width: 55px;
+}
+.reportHead b {
+  font-size: 18px;
+}
+.reportHead span {
+  padding: 5px 10px;
+  border-radius: 6px;
+  margin-right: auto;
+}
+.reportGrid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  text-align: right;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.reportGrid > :first-child {
+  text-align: left;
+}
+.reportGrid small {
+  margin: 2px 0;
+}
+.reportGrid:last-of-type,
+.bestGrid {
+  margin-bottom: 18px;
+}
+.up {
+  color: var(--mint);
+}
+.down {
+  color: #ff9997;
+}
+.bestGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(202px, 1fr));
+  gap: 12px;
+}
+.best {
+  padding: 15px;
+  border-radius: 12px;
+  background: linear-gradient(125deg, #192d33, #18212e);
+  border: 1px solid #284249;
+}
+.best > div {
+  margin: 14px 0;
+  min-height: 40px;
+}
+.best b {
+  font-size: 24px;
+  color: var(--mint);
+}
+.best img {
+  width: 40px;
+}
