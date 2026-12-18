@@ -1,6 +1,6 @@
 {
   "productName": "Nexus",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "identifier": "br.nexus.companion",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -16,11 +16,31 @@
         "height": 760,
         "minWidth": 760,
         "minHeight": 580
+      },
+      {
+        "label": "progress",
+        "title": "Nexus • Overlay",
+        "width": 360,
+        "height": 300,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false
       }
     ],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ddragon.leagueoflegends.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://ddragon.leagueoflegends.com data:",
       "capabilities": [
+        {
+          "identifier": "overlay",
+          "windows": ["progress"],
+          "permissions": ["core:event:allow-listen","core:event:allow-unlisten"]
+        },
         {
           "identifier": "main",
           "windows": ["main"],

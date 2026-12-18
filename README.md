@@ -1,4 +1,4 @@
-# Nexus 0.6.0
+# Nexus 0.7.0
 
 Companion independente para League of Legends no Windows 11 x64. Versão de desenvolvimento. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -43,7 +43,22 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 
 ## Progresso e partida em andamento
 
-Selecione Solo/Duo ou Flex em **Progresso**. A janela compacta compartilha essa escolha e fica acima de janelas comuns. Tela cheia exclusiva pode ocultá-la. A seção ao vivo acompanha a partida atual independentemente do filtro do histórico.
+## Nexus 0.7.0 • Overlay e troca de ordem
+
+- **Auto Pick** reconhece o pré-pick do Nexus quando uma troca de ordem muda a ação de seleção. O Nexus confere o turno atual e preserva uma escolha manual diferente.
+- **Personalização** substitui a janela compacta por um overlay independente. Escolha Minimalista, Completo ou Streamer e ajuste largura, fonte, cor, opacidade e fundo.
+- Selecione perfil, elo e LP, últimos dez jogos, sequência de vitórias, sessão, meta e estatísticas ao vivo. A fila segue a aba Progresso.
+- **Modo Streamer** substitui o nick e a tag por um apelido e oculta o ícone no overlay e no perfil de Progresso.
+- **Ctrl + Shift + F10** mostra ou oculta a janela. A bandeja também permite centralizá-la. A posição fica salva, com opções para travar e repassar cliques ao jogo.
+
+O overlay começa oculto em modo manual. Para jogar, prefira janela sem bordas. A tela cheia exclusiva pode cobrir o overlay.
+
+
+Em **Personalização → Exibição**, escolha modo manual, sempre, em partida, fora da partida ou seleção de campeões. Os modos por fase dependem da conexão ou da simulação. A alternância manual vale até a condição de exibição mudar. Para arrastar, desmarque a trava e a passagem de cliques. No OBS, escolha a janela **Nexus • Overlay** e confira a prévia antes de transmitir. O modo Streamer permanece ativo ao mudar de modelo até você desmarcá-lo.
+
+## Progresso e fila
+
+Selecione Solo/Duo ou Flex em **Progresso**. O overlay compartilha essa escolha e fica acima de janelas comuns. Tela cheia exclusiva pode ocultá-la. A seção ao vivo acompanha a partida atual independentemente do filtro do histórico.
 
 ### Pós-partida e recordes
 
@@ -97,6 +112,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 0.7.0, 35 testes do núcleo passaram localmente, incluindo troca de ordem com novo ID de ação, preservação de escolha manual, regras de exibição, privacidade e persistência. No Chromium foram verificadas a prévia e a janela simulada, a troca de fila e a regressão do histórico. A interação com o Windows, o OBS e o lobby real ainda precisa de validação no cliente.
+
 Na 0.6.0, testes sintéticos cobrem a comparação de partidas, dados parciais, recordes, isolamento de contas e filas e exclusão de remakes. A interface foi testada no Chromium com o fuso de São Paulo e dados simulados.
 
 Na 0.5.0, testes Rust cobrem isolamento das metas, dados incompletos, resultados sem mortes, remakes e a separação entre o resumo e o Champion Pool. A simulação no Chromium verificou edição, troca de fila, cálculo de vitórias, filtros e ordenação.
@@ -125,8 +142,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 0.6.0 release/Nexus_0.6.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 0.7.0 release/Nexus_0.7.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.6.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v0.7.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

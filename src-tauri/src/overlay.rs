@@ -1,0 +1,115 @@
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Manual,
+    Always,
+    Game,
+    Outside,
+    Selection,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Options {
+    pub mode: Mode,
+    pub width: u16,
+    pub font: u8,
+    pub opacity: u8,
+    pub color: String,
+    pub transparent: bool,
+    pub locked: bool,
+    pub passthrough: bool,
+    pub streamer: bool,
+    pub alias: String,
+    pub widgets: Vec<String>,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Manual,
+            width: 360,
+            font: 14,
+            opacity: 94,
+            color: "#71e3c1".into(),
+            transparent: false,
+            locked: false,
+            passthrough: false,
+            streamer: false,
+            alias: String::new(),
+            widgets: [
+                "profile", "rank", "history", "streak", "session", "goal", "live",
+            ]
+            .map(String::from)
+            .to_vec(),
+        }
+    }
+}
+impl Options {
+    pub fn display_name<'a>(&'a self, real: &'a str) -> &'a str {
+        if !self.streamer {
+            real
+        } else if self.alias.trim().is_empty() {
+            "Jogador"
+        } else {
+            self.alias.trim()
+        }
+    }
+    pub fn movable(&self) -> bool {
+        !self.locked && !self.passthrough
+    }
+}
+#[derive(Default)]
+pub struct Visibility {
+    rule: Option<(Mode, bool)>,
+    visible: bool,
+}
+impl Visibility {
+    pub fn update(&mut self, mode: Mode, phase: &str, online: bool, toggle: bool) -> bool {
+        let playing = matches!(phase, "GameStart" | "InProgress" | "Reconnect");
+        let enabled = match mode {
+            Mode::Manual => false,
+            Mode::Always => true,
+            Mode::Game => online && playing,
+            Mode::Outside => online && !playing,
+            Mode::Selection => online && phase == "ChampSelect",
+        };
+        if self.rule != Some((mode, enabled)) {
+            self.rule = Some((mode, enabled));
+            self.visible = enabled;
+        }
+        if toggle {
+            self.visible = !self.visible;
+        }
+        self.visible
+    }
+}
+
+impl Options {
+    // Keep identifiers, loadouts and full match reports out of the overlay.
+    pub fn payload(&self, p: &crate::progress::Progress) -> serde_json::Value {
+        use serde_json::json;
+        let queues: Vec<_> = p
+            .queues
+            .iter()
+            .map(|q| {
+                let games: Vec<_> = q
+                    .games
+                    .iter()
+                    .take(10)
+                    .map(|g| json!({"win":g.win}))
+                    .collect();
+                json!({
+                    "tier":q.tier,"division":q.division,"lp":q.lp,"delta":q.delta,
+                    "wins":q.wins,"losses":q.losses,"streak":q.streak,"ongoing":q.ongoing,
+                    "points":q.points,"goal":q.goal,"games":games
+                })
+            })
+            .collect();
+        json!({
+            "name":self.display_name(&p.name),"icon":if self.streamer{None}else{p.icon},
+            "queues":queues,"live":p.live
+        })
+    }
+}

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
+  Palette,
   LayoutGrid,
   TrendingUp,
   Zap,
@@ -21,11 +22,23 @@ import "./style.css";
 import { Updates, appVersion } from "./Updates";
 import { Progress, LiveStats, sample, compact, type Stats } from "./Progress";
 import { Loadout, demoPages, type Profile } from "./Loadout";
+import {
+  Customization,
+  OverlayWindow,
+  defaultOverlay,
+  type Options,
+} from "./Overlay";
 import crest from "./crest.svg";
 const desktop = isTauri(),
   cdn = "https://ddragon.leagueoflegends.com",
-  pages = ["Dashboard", "Script", "Progresso", "Configurações"],
-  icons = [LayoutGrid, Route, TrendingUp, Settings];
+  pages = [
+    "Dashboard",
+    "Script",
+    "Progresso",
+    "Personalização",
+    "Configurações",
+  ],
+  icons = [LayoutGrid, Route, TrendingUp, Palette, Settings];
 const roles = {
   top: "Top",
   jungle: "Jungle",
@@ -55,6 +68,7 @@ const autos = {
   ],
 };
 type Config = {
+  overlay: Options;
   reviewed: string;
   accept: boolean;
 
@@ -81,6 +95,7 @@ type Champ = {
 
 type Logs = [string, string][];
 const defaults: Config = {
+  overlay: defaultOverlay,
   reviewed: "",
   accept: false,
 
@@ -131,17 +146,7 @@ function App() {
     [query, search] = useState(""),
     [role, route] = useState<keyof typeof roles | null>(null),
     [filter, show] = useState("");
-  useEffect(() => {
-    if (!compact) {
-      localStorage.setItem("progress.demoPhase", String(step));
-      return;
-    }
-    const sync = () =>
-      next(Number(localStorage.getItem("progress.demoPhase")) || 0);
-    sync();
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, [step]);
+  const [hud, setHud] = useState({ visible: false, shortcut: false });
   function nav(i: number) {
     go(i);
     search("");
@@ -153,6 +158,7 @@ function App() {
     async function sync(first = false) {
       try {
         const res = await invoke<{
+          hud: typeof hud;
           progress: Stats;
           paused: boolean;
           config: Config;
@@ -165,7 +171,8 @@ function App() {
         }
         status(res.status);
         setStats(res.progress);
-        if (compact) simulate(res.paused);
+        setHud(res.hud);
+        if (first) simulate(res.paused);
         history(res.logs);
       } catch {
         fail("Não foi possível ler o estado local.");
@@ -175,17 +182,16 @@ function App() {
     const timer = setInterval(() => {
       if (!document.hidden) sync();
     }, 2000);
-    if (!compact)
-      isEnabled()
-        .then(boot)
-        .catch(() => fail("Inicialização indisponível"));
+    isEnabled()
+      .then(boot)
+      .catch(() => fail("Inicialização indisponível"));
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     get(cdn + "/api/versions.json")
       .then(async ([v]) => {
         patch(v);
-        if (compact) return;
+        localStorage.setItem("hud.version", v);
         const data = await get(cdn + "/cdn/" + v + "/data/pt_BR/champion.json");
         list(
           Object.values<Champ>(data.data).sort((a, b) =>
@@ -211,6 +217,15 @@ function App() {
         diagnostic: "Simulação local",
       }
     : live;
+  useEffect(() => {
+    if (desktop) {
+      if (sim) void invoke("overlay_demo", { phase: s.phase });
+    } else
+      localStorage.setItem(
+        "hud.preview",
+        JSON.stringify({ options: c.overlay, phase: s.phase, sim: true }),
+      );
+  }, [sim, s.phase, c.overlay]);
   const champ = (id: number) => champions.find((x) => +x.key === id),
     name = (id: number) => champ(id)?.name || (id ? "#" + id : "—");
   function change(delta: Partial<Config>) {
@@ -290,6 +305,9 @@ function App() {
   const panel = (
     <Progress
       sim={sim}
+      privateName={
+        c.overlay.streamer ? c.overlay.alias.trim() || "Jogador" : null
+      }
       stats={data}
       playing={playing}
       online={sim || s.online}
@@ -297,14 +315,6 @@ function App() {
       champ={champ}
     />
   );
-  if (compact)
-    return (
-      <div className="compact">
-        {sim && <p className="notice">Simulação</p>}
-        {error && <p>{error}</p>}
-        {panel}
-      </div>
-    );
   return (
     <>
       <aside>
@@ -668,6 +678,17 @@ function App() {
           )}
           {page === 2 && panel}
           {page === 3 && (
+            <Customization
+              options={c.overlay}
+              update={(overlay) => change({ overlay })}
+              stats={data}
+              sim={sim}
+              hud={hud}
+              version={version}
+              fail={fail}
+            />
+          )}
+          {page === 4 && (
             <Updates
               blocked={
                 live.online &&
@@ -675,7 +696,7 @@ function App() {
               }
             />
           )}
-          {page === 3 && (
+          {page === 4 && (
             <section>
               <div className="line">
                 Simulação de fases
@@ -724,4 +745,10 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+if (compact) {
+  document.body.style.background = "transparent";
+  document.documentElement.style.overflow = "hidden";
+}
+createRoot(document.getElementById("root")!).render(
+  compact ? <OverlayWindow /> : <App />,
+);

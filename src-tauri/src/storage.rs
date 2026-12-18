@@ -16,6 +16,7 @@ impl Store {
         db.execute_batch("CREATE INDEX IF NOT EXISTS ladder_account ON ladder(account,queue,id)")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS goals(account TEXT NOT NULL, queue INTEGER NOT NULL, target INTEGER NOT NULL, gain INTEGER NOT NULL, start INTEGER NOT NULL, PRIMARY KEY(account,queue))")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS personal_bests(account TEXT NOT NULL, queue INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(account,queue))")?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS overlay_position(id INTEGER PRIMARY KEY,x INTEGER,y INTEGER)")?;
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -143,5 +144,21 @@ impl Store {
             )?;
         }
         Ok(saved)
+    }
+}
+
+impl Store {
+    pub fn overlay_position(&self) -> Result<Option<(i32, i32)>> {
+        use rusqlite::OptionalExtension;
+        self.0
+            .query_row("SELECT x,y FROM overlay_position WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()
+    }
+    pub fn move_overlay(&self, x: i32, y: i32) -> Result<()> {
+        self.0
+            .execute("REPLACE INTO overlay_position VALUES(1,?,?)", [x, y])?;
+        Ok(())
     }
 }

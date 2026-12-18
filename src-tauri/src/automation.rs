@@ -11,13 +11,29 @@ pub struct Engine {
     ready: Option<Instant>,
     sent: bool,
     game: u64,
-    hover: Option<(u64, u32)>,
+    hover: Option<(Player, u32)>,
     actions: HashSet<(u64, Kind)>,
 }
 pub const ACCEPT: &str = "/lol-matchmaking/v1/ready-check/accept";
 pub fn local(s: &Value) -> Option<&Value> {
     let id = s["localPlayerCellId"].as_u64()?;
     s["myTeam"].as_array()?.iter().find(|p| p["cellId"] == id)
+}
+// Pick order swaps may reassign the action ID while keeping our intent.
+#[derive(PartialEq)]
+enum Player {
+    Summoner(u64),
+    Puuid(String),
+    Cell(u64),
+}
+fn player(me: &Value) -> Option<Player> {
+    if let Some(id) = me["summonerId"].as_u64().filter(|id| *id > 0) {
+        return Some(Player::Summoner(id));
+    }
+    if let Some(id) = me["puuid"].as_str().filter(|id| !id.is_empty()) {
+        return Some(Player::Puuid(id.into()));
+    }
+    Some(Player::Cell(me["cellId"].as_u64()?))
 }
 impl Engine {
     pub fn turn_ready(&mut self, c: &Config, game: u64, id: u64, kind: Kind, now: Instant) -> bool {
@@ -65,6 +81,7 @@ impl Engine {
         let me = local(s)?;
         let role = me["assignedPosition"].as_str()?;
         let mut excluded = HashSet::new();
+        let owner = player(me)?;
         let intent = champ_id(&me["championPickIntent"])?;
         let choices = if kind == Kind::Ban {
             for ally in s["myTeam"].as_array()? {
@@ -78,10 +95,13 @@ impl Engine {
         } else {
             // The client can echo our hover on the action or the player.
             let current = champ_id(&me["championId"])?;
-            if [intent, selected, current]
-                .into_iter()
-                .any(|x| x != 0 && self.hover != Some((id, x)))
-            {
+            if [intent, selected, current].into_iter().any(|x| {
+                x != 0
+                    && !self
+                        .hover
+                        .as_ref()
+                        .is_some_and(|(who, champ)| who == &owner && *champ == x)
+            }) {
                 return None;
             }
             c.roles.get(role)?
@@ -93,7 +113,7 @@ impl Engine {
             return None;
         }
         if kind == Kind::Hover {
-            self.hover = Some((id, champ));
+            self.hover = Some((owner, champ));
         }
         Some((
             format!("/lol-champ-select/v1/session/actions/{id}"),

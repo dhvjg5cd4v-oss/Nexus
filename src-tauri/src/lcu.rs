@@ -489,7 +489,12 @@ async fn draft(
         .ok()?
     };
     let fresh = client.get(SESSION).await?;
-    if turn(c, &fresh)? != current || local(&fresh)?["assignedPosition"] != me["assignedPosition"] {
+    let updated = local(&fresh)?;
+    if turn(c, &fresh)? != current
+        || ["assignedPosition", "cellId", "summonerId", "puuid"]
+            .iter()
+            .any(|&field| updated[field] != me[field])
+    {
         return None;
     }
     let command = engine.draft(c, &fresh, &ids);

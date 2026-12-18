@@ -1,0 +1,178 @@
+.hud {
+  border-radius: 1em;
+  padding: 1em 1.15em;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55em;
+  user-select: none;
+  color: #f5f8ff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #000;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.hudBrand,
+.hudPerson,
+.hudRow,
+.hudRecord,
+.hud strong {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.hudBrand {
+  font-size: 0.76em;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: #b9c5d8;
+  flex-wrap: wrap;
+}
+.hudBrand span {
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  margin-right: 0.4em;
+}
+.hudBrand button {
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  opacity: 0;
+}
+.hud:hover button {
+  opacity: 1;
+}
+.hud strong {
+  color: var(--accent);
+}
+.hudRow {
+  justify-content: space-between;
+  color: #c9d3e4;
+  flex-wrap: wrap;
+}
+.hudRow b {
+  color: white;
+}
+.hudPerson {
+  font-size: 1.18em;
+}
+.hudPerson img {
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+}
+.hudRecord {
+  gap: 0.24em;
+}
+.hudRecord span {
+  flex: 1;
+  text-align: center;
+  padding: 0.25em 0;
+  border-radius: 0.35em;
+  color: #80efd0;
+  background: #16645999;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+.hudRecord .defeat {
+  color: #ffacb4;
+  background: #92384388;
+}
+.hudLive {
+  border-top: 1px solid #ffffff35;
+  padding-top: 0.55em;
+  display: grid;
+  gap: 0.35em;
+}
+.customize {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(410px, 1.1fr);
+  gap: 16px;
+  align-items: start;
+}
+.hudPreview {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 12px;
+}
+.hudStage {
+  background: radial-gradient(ellipse at top right, #386560, #1e2745 75%);
+  border-radius: 12px;
+  overflow: auto;
+  display: flex;
+  padding: 22px 0;
+  margin: 14px 0;
+}
+.hudStage .hud {
+  flex: none;
+  margin: auto;
+}
+.hudChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.customize label {
+  font: inherit;
+  letter-spacing: normal;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 35px;
+  cursor: pointer;
+}
+.customize input {
+  flex: none;
+  cursor: pointer;
+  accent-color: var(--mint);
+  min-width: 0;
+}
+.customize input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+.customize input[type="color"] {
+  padding: 2px;
+  width: 55px;
+  height: 28px;
+}
+.customize input[type="range"],
+.customize select,
+.customize input[type="text"] {
+  flex: 1;
+  min-width: 40px;
+}
+.customize label b {
+  width: 52px;
+  text-align: right;
+  font-size: 13px;
+}
+.customize h3 {
+  margin: 0 0 12px;
+}
+.customize p {
+  color: #abb8cd;
+  line-height: 1.45;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.hudButtons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.hudButtons button {
+  padding: 9px 11px;
+  gap: 6px;
+}
+@media (max-width: 1080px) {
+  .customize {
+    display: block;
+  }
+  .hudPreview {
+    position: static;
+  }
+}

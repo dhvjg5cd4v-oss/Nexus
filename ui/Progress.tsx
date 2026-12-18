@@ -140,7 +140,7 @@ export function LiveStats({ live }: { live: Live | null }) {
     </section>
   );
 }
-const tiers: Record<string, string> = {
+export const tiers: Record<string, string> = {
   IRON: "Ferro",
   BRONZE: "Bronze",
   SILVER: "Prata",
@@ -155,6 +155,7 @@ const tiers: Record<string, string> = {
   UNRANKED: "Sem classificação",
 };
 export function Progress({
+  privateName,
   sim,
   stats,
   playing,
@@ -162,6 +163,7 @@ export function Progress({
   version,
   champ,
 }: {
+  privateName: string | null;
   sim: boolean;
   stats: Stats | null;
   playing: boolean;
@@ -233,11 +235,11 @@ export function Progress({
             onClick={() =>
               isTauri()
                 ? invoke("compact").catch(() => setError(true))
-                : window.open("?compact=1", "progress", "width=396,height=520")
+                : window.open("?compact=1", "progress", "width=540,height=620")
             }
           >
             <PanelsTopLeft size={17} />
-            Janela compacta
+            Alternar overlay
           </button>
         )}
       </div>
@@ -280,7 +282,7 @@ export function Progress({
         <>
           <section className="player">
             <div className="identity">
-              {stats.icon != null && version && (
+              {!privateName && stats.icon != null && version && (
                 <img
                   alt=""
                   src={cdn + "profileicon/" + stats.icon + ".png"}
@@ -288,7 +290,7 @@ export function Progress({
                 />
               )}
               <div>
-                <b>{stats.name}</b>
+                <b>{privateName ?? stats.name}</b>
                 <small>
                   <Trophy size={14} />
                   {tiers[q.tier] || q.tier || "Elo indisponível"}{" "}

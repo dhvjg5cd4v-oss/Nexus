@@ -1,3 +1,4 @@
+mod hud;
 use nexus::{
     lcu::{monitor, Shared, State},
     progress::{Goal, QUEUES},
@@ -11,10 +12,13 @@ use tauri::{
     Manager,
 };
 #[tauri::command]
-fn snapshot(state: tauri::State<Shared>) -> Result<serde_json::Value, String> {
+fn snapshot(
+    handle: tauri::AppHandle,
+    state: tauri::State<Shared>,
+) -> Result<serde_json::Value, String> {
     let app = state.lock().unwrap();
     Ok(
-        serde_json::json!({"progress":app.progress,"paused":app.paused,"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
+        serde_json::json!({"hud":hud::info(&handle),"progress":app.progress,"paused":app.paused,"config":app.config,"status":app.status,"logs":app.db.recent().map_err(|_|"Erro de leitura")?}),
     )
 }
 #[tauri::command]
@@ -71,30 +75,9 @@ fn pause(state: tauri::State<Shared>, value: bool) {
     let mut app = state.lock().unwrap();
     app.paused = value;
 }
-#[tauri::command]
-async fn compact(app: tauri::AppHandle) -> Result<(), String> {
-    let window = match app.get_webview_window("progress") {
-        Some(window) => window,
-        None => tauri::WebviewWindowBuilder::new(
-            &app,
-            "progress",
-            tauri::WebviewUrl::App("index.html".into()),
-        )
-        .title("Nexus • Progresso")
-        .inner_size(396., 520.)
-        .min_inner_size(340., 320.)
-        .always_on_top(true)
-        .build()
-        .map_err(|_| "Falha ao criar a janela")?,
-    };
-    window
-        .show()
-        .and_then(|_| window.unminimize())
-        .and_then(|_| window.set_focus())
-        .map_err(|_| "Falha ao exibir a janela".into())
-}
 pub fn start() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
@@ -110,10 +93,20 @@ pub fn start() {
                 progress: Default::default(),
             }));
             app.manage(shared.clone());
+            hud::setup(app.handle(), shared.clone())?;
             tauri::async_runtime::spawn(monitor(shared));
             let open = MenuItem::with_id(app, "open", "Abrir Nexus", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let overlay = MenuItem::with_id(
+                app,
+                "overlay",
+                "Mostrar ou ocultar overlay",
+                true,
+                None::<&str>,
+            )?;
+            let center =
+                MenuItem::with_id(app, "center", "Centralizar overlay", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &overlay, &center, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
@@ -126,6 +119,10 @@ pub fn start() {
                             let _ = w.set_focus();
                         }
                     }
+                    "overlay" => hud::toggle_overlay(app),
+                    "center" => {
+                        let _ = hud::center_overlay(app.clone());
+                    }
                     "quit" => app.exit(0),
                     _ => (),
                 })
@@ -134,13 +131,24 @@ pub fn start() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" && window.hide().is_ok() {
+                if window.label() == "progress" {
+                    api.prevent_close();
+                    hud::toggle_overlay(window.app_handle());
+                } else if window.label() == "main" && window.hide().is_ok() {
                     api.prevent_close()
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, save, pause, compact, set_goal
+            snapshot,
+            save,
+            pause,
+            hud::compact,
+            hud::center_overlay,
+            hud::drag_overlay,
+            hud::fit_overlay,
+            hud::overlay_demo,
+            set_goal
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar Nexus")

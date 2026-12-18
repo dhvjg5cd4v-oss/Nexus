@@ -210,3 +210,35 @@ fn empty_ban_lists_use_only_confirmed_grid_candidates() {
         );
     }
 }
+
+#[test]
+fn earlier_pick_after_order_swap_keeps_local_hover() {
+    let (c, mut s) = fixture();
+    let mut e = Engine::default();
+    s["timer"]["phase"] = json!("PLANNING");
+    s["myTeam"][0]["summonerId"] = json!(700);
+    s["actions"][0][0]["isInProgress"] = json!(false);
+    e.draft(&c, &s, &[103]).unwrap();
+    s["timer"]["phase"] = json!("BAN_PICK");
+    s["myTeam"][0]["championPickIntent"] = json!(103);
+    s["actions"] = json!([
+        [{"type":"pick","actorCellId":2,"completed":false,"isInProgress":false,"championId":103,"id":9}],
+        [{"type":"pick","actorCellId":3,"completed":false,"isInProgress":false,"championId":0,"id":1}]
+    ]);
+    assert!(e.draft(&c, &s, &[103]).is_none());
+    s["actions"][0][0]["isInProgress"] = json!(true);
+    let mut manual = s.clone();
+    manual["actions"][0][0]["championId"] = json!(99);
+    assert!(e.draft(&c, &manual, &[103, 99]).is_none());
+    let mut other = s.clone();
+    other["myTeam"][0]["summonerId"] = json!(701);
+    assert!(e.draft(&c, &other, &[103]).is_none());
+    assert_eq!(
+        e.draft(&c, &s, &[103]),
+        Some((
+            "/lol-champ-select/v1/session/actions/9".into(),
+            json!({"championId":103,"completed":true})
+        ))
+    );
+    assert!(e.draft(&c, &s, &[103]).is_none());
+}
