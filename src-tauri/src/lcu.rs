@@ -18,6 +18,7 @@ use tokio_tungstenite::{
 const CA: &[u8] = include_bytes!("../riot.pem");
 const SESSION: &str = "/lol-champ-select/v1/session";
 pub struct State {
+    pub notices: tokio::sync::mpsc::Sender<&'static str>,
     pub paused: bool,
     pub db: Store,
     pub config: Config,
@@ -173,11 +174,15 @@ fn publish(shared: &Shared, s: Status) {
         let msg = format!("{} {} · campeão {}", s.diagnostic, s.phase, s.champion);
         let _ = state.db.log(&msg);
     }
+    if !state.paused {
+        if let Some(message) = state.config.notifications.notice(old, &s) {
+            let _ = state.notices.try_send(message);
+        }
+    }
     state.status = s;
 }
 pub async fn monitor(shared: Shared) {
     let mut engine = Engine::default();
-    let mut session = crate::progress::Session::default();
     loop {
         if shared.lock().unwrap().paused {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -195,7 +200,7 @@ pub async fn monitor(shared: Shared) {
             Some(p) => match std::fs::read_to_string(p.join("lockfile")) {
                 Ok(raw) => {
                     s.detected = true;
-                    run(&shared, &raw, &mut engine, &dir, &p, &mut session)
+                    run(&shared, &raw, &mut engine, &dir, &p)
                         .await
                         .err()
                         .unwrap_or_else(|| "Atualizando conexão".into())
@@ -247,7 +252,6 @@ async fn run(
     engine: &mut Engine,
     dir: &str,
     installation: &std::path::Path,
-    session: &mut crate::progress::Session,
 ) -> Result<()> {
     let (port, key) = parse(raw).ok_or("Arquivo de conexão vazio ou incompatível")?;
     let mut auth: reqwest::header::HeaderValue =
@@ -275,7 +279,15 @@ async fn run(
         let mut version_issue = String::new();
         let mut from_file = false;
         loop {
-            let c = shared.lock().unwrap().config.clone();
+            let (c, account) = {
+                let state = shared.lock().unwrap();
+                (state.config.clone(), state.progress.account.clone())
+            };
+            if engine.profile_id != c.profile_id {
+                *engine = Engine::default();
+                last_pick = None;
+                engine.profile_id = c.profile_id;
+            }
             if shared.lock().unwrap().paused || c.folder != dir {
                 return Ok(());
             }
@@ -295,7 +307,10 @@ async fn run(
                 }
                 retry_version = Instant::now() + Duration::from_secs(15);
             }
-            let allowed = !version.is_empty() && c.reviewed == version;
+            let allowed = !account.is_empty()
+                && c.profile_id > 0
+                && !version.is_empty()
+                && c.reviewed == version;
             let mut s = Status {
                 installed: true,
                 detected: true,
@@ -304,6 +319,8 @@ async fn run(
                 phase: phase.clone(),
                 diagnostic: if version.is_empty() {
                     format!("Somente leitura • versão indisponível • {version_issue}")
+                } else if account.is_empty() {
+                    "Aguardando perfil da conta".into()
                 } else if !allowed {
                     "Versão pendente de revisão".into()
                 } else {
@@ -317,6 +334,14 @@ async fn run(
             if ws.is_none() {
                 s.diagnostic.push_str(" • monitoramento por HTTPS")
             }
+            // Verify ownership before evaluating the action, so an unavailable
+            // profile cannot consume a turn or delay the final session recheck.
+            let allowed = allowed
+                && matches!(phase.as_str(), "ReadyCheck" | "ChampSelect")
+                && client
+                    .get("/lol-summoner/v1/current-summoner")
+                    .await
+                    .is_some_and(|p| p["puuid"] == account);
             let pending = allowed
                 && c.accept
                 && phase == "ReadyCheck"
@@ -348,7 +373,10 @@ async fn run(
             if let Some((path, data)) = command {
                 let valid = {
                     let state = shared.lock().unwrap();
-                    !state.paused && state.config == c && allowed
+                    state.progress.account == account
+                        && !state.paused
+                        && state.config == c
+                        && allowed
                 };
                 if valid {
                     let label = if path == loadout::CURRENT {
@@ -415,7 +443,7 @@ async fn run(
         }
     };
     tokio::select! {
-        _=stats::poll(&client,shared,session)=>Ok(()),
+        _=stats::poll(&client,shared)=>Ok(()),
         result=monitor=>result,
     }
 }
@@ -430,6 +458,17 @@ async fn draft(
     let session = client.get(SESSION).await?;
     let me = local(&session)?;
     s.game = session["gameId"].as_u64();
+    s.pick_turn = session["actions"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_array)
+        .flatten()
+        .any(|a| {
+            a["actorCellId"] == me["cellId"]
+                && a["type"] == "pick"
+                && a["isInProgress"] == true
+                && a["completed"] == false
+        });
     s.role = me["assignedPosition"].as_str().unwrap_or_default().into();
     s.champion = u32::try_from(me["championId"].as_u64()?).ok()?;
 

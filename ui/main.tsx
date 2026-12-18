@@ -67,7 +67,15 @@ const autos = {
     "Confirmar o primeiro campeão disponível no seu turno",
   ],
 };
+const alerts = {
+  ready: "Partida encontrada",
+  select: "Início da seleção de campeões",
+  pick: "Seu turno de pick",
+  end: "Fim da partida",
+};
 type Config = {
+  profile_id: number;
+  notifications: Record<keyof typeof alerts, boolean>;
   overlay: Options;
   reviewed: string;
   accept: boolean;
@@ -95,6 +103,8 @@ type Champ = {
 
 type Logs = [string, string][];
 const defaults: Config = {
+  profile_id: 0,
+  notifications: { ready: false, select: false, pick: false, end: false },
   overlay: defaultOverlay,
   reviewed: "",
   accept: false,
@@ -155,6 +165,7 @@ function App() {
   }
   useEffect(() => {
     if (!desktop) return;
+    let profile = -1;
     async function sync(first = false) {
       try {
         const res = await invoke<{
@@ -165,7 +176,11 @@ function App() {
           status: typeof initial;
           logs: Logs;
         }>("snapshot");
-        if (first) {
+        if (profile !== res.config.profile_id) {
+          profile = res.config.profile_id;
+          route(null);
+          setMode(null);
+          search("");
           set(res.config);
           loaded(true);
         }
@@ -300,6 +315,9 @@ function App() {
       </section>
     );
   }
+  const profileLabel = c.profile_id
+    ? "Perfil " + c.profile_id
+    : "Perfil inicial";
   const playing = s.phase === "InProgress";
   const data = sim ? sample(playing) : stats;
   const panel = (
@@ -378,6 +396,16 @@ function App() {
           </div>
         )}
         <fieldset disabled={!ready}>
+          {(page === 0 || page === 1) && desktop && (
+            <div className="profileTag">
+              {profileLabel} ·{" "}
+              {stats?.name && !sim
+                ? c.overlay.streamer
+                  ? c.overlay.alias.trim() || "Jogador"
+                  : stats.name
+                : "Sem conta conectada"}
+            </div>
+          )}
           {!sim && s.online && !!s.version && s.version !== c.reviewed && (
             <section>
               <b>Envio de ações bloqueado • versão {s.version}</b>
@@ -695,6 +723,65 @@ function App() {
                 !["None", "Lobby", "EndOfGame"].includes(live.phase)
               }
             />
+          )}
+          {page === 4 && (
+            <>
+              <section>
+                <h3>Perfis por conta</h3>
+                <b>
+                  {profileLabel} ·{" "}
+                  {stats?.name && !sim
+                    ? c.overlay.streamer
+                      ? c.overlay.alias.trim() || "Jogador"
+                      : stats.name
+                    : "Sem conta conectada"}
+                </b>
+                <p>
+                  O Nexus troca de perfil ao identificar a conta no LoL. Cada
+                  perfil guarda o Script, as automações, os atrasos e a
+                  liberação de versão. O overlay e os avisos valem para todas as
+                  contas.
+                </p>
+                <small>
+                  {c.profile_id
+                    ? "Sem conexão, você edita o último perfil carregado."
+                    : "A primeira conta conectada receberá os ajustes atuais."}{" "}
+                  Novas contas começam com automações desligadas.
+                </small>
+              </section>
+              <section>
+                <h3>Notificações do Windows</h3>
+                {(Object.keys(alerts) as (keyof typeof alerts)[]).map((k) => (
+                  <div className="line" key={k}>
+                    {alerts[k]}
+                    <button
+                      className="switch"
+                      role="switch"
+                      aria-label={alerts[k]}
+                      aria-checked={c.notifications[k]}
+                      onClick={() =>
+                        change({
+                          notifications: {
+                            ...c.notifications,
+                            [k]: !c.notifications[k],
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+                <button
+                  disabled={!desktop}
+                  onClick={() =>
+                    invoke("test_notification").catch(() =>
+                      fail("Não foi possível enviar a notificação de teste."),
+                    )
+                  }
+                >
+                  Testar notificação
+                </button>
+              </section>
+            </>
           )}
           {page === 4 && (
             <section>

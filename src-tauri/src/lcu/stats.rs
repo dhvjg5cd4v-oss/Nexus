@@ -1,5 +1,5 @@
 use super::{Client, Shared, CA};
-use crate::progress::{self, Session, QUEUES};
+use crate::progress::{self, QUEUES};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -7,7 +7,14 @@ async fn history(client: &Client, account: &str) -> Option<(Vec<Value>, bool)> {
     let mut rows = vec![];
     let mut complete = true;
     let mut target = "current-summoner";
-    for start in [0, 20, 40] {
+    // Extend the normal three pages when even the oldest result could
+    // belong to today. Stop on repeated pages or a broken paginator.
+    let cutoff = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .saturating_sub(26 * 3600);
+    for start in (0..300).step_by(20) {
         let path = |target: &str| {
             format!(
                 "/lol-match-history/v1/products/lol/{target}/matches?begIndex={start}&endIndex={}",
@@ -36,17 +43,33 @@ async fn history(client: &Client, account: &str) -> Option<(Vec<Value>, bool)> {
         }
         let before = rows.len();
         for game in games {
-            let id = game["gameId"].as_u64()?;
+            let Some(id) = game["gameId"].as_u64().filter(|id| *id > 0) else {
+                complete = false;
+                continue;
+            };
             if !rows.iter().any(|g: &Value| g["gameId"] == id) {
                 rows.push(game.clone());
             }
         }
-        if rows.len() == before {
+        if start >= 40
+            && games.iter().any(|g| {
+                g["gameCreation"].as_u64().is_some_and(|ms| {
+                    ms > 0
+                        && (ms / 1000)
+                            .saturating_add(g["gameDuration"].as_u64().unwrap_or_default())
+                            < cutoff
+                })
+            })
+        {
+            break;
+        }
+        if rows.len() == before || start == 280 {
+            complete = false;
             break;
         }
     }
     rows.sort_by_key(|g| std::cmp::Reverse(g["gameCreation"].as_u64().unwrap_or(0)));
-    rows.truncate(60);
+
     Some((rows, complete))
 }
 
@@ -84,8 +107,8 @@ async fn scores(client: &reqwest::Client) -> Option<progress::Live> {
         .ok()?;
     progress::live(&data)
 }
-pub(super) async fn poll(client: &Client, shared: &Shared, session: &mut Session) {
-    tokio::join!(poll_scores(shared), poll_rank(client, shared, session));
+pub(super) async fn poll(client: &Client, shared: &Shared) {
+    tokio::join!(poll_scores(shared), poll_rank(client, shared));
 }
 async fn poll_scores(shared: &Shared) {
     let game = game_client();
@@ -99,18 +122,36 @@ async fn poll_scores(shared: &Shared) {
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 }
-async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
+async fn poll_rank(client: &Client, shared: &Shared) {
     let mut next = Instant::now();
     let mut previous = String::new();
+    let mut last_day = String::new();
     let profile = "/lol-summoner/v1/current-summoner";
     loop {
-        let phase = shared.lock().unwrap().status.phase.clone();
+        let (phase, day) = {
+            let state = shared.lock().unwrap();
+            (
+                state.status.phase.clone(),
+                state.db.local_day().unwrap_or_default(),
+            )
+        };
+        let me = if !phase.is_empty() {
+            client.get(profile).await.unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        let changed = me["puuid"]
+            .as_str()
+            .is_some_and(|id| id != shared.lock().unwrap().progress.account);
         if !phase.is_empty()
-            && (Instant::now() >= next
+            && (changed
+                || day != last_day
+                || Instant::now() >= next
                 || (phase != previous && matches!(phase.as_str(), "EndOfGame" | "Lobby" | "None")))
         {
+            last_day = day;
             next = Instant::now() + Duration::from_secs(if phase == "EndOfGame" { 10 } else { 45 });
-            let me = client.get(profile).await.unwrap_or_default();
+
             let mut data = None;
             if let Some(account) = me["puuid"].as_str().filter(|s| !s.is_empty()) {
                 let (pages, rank, h) = tokio::join!(
@@ -123,7 +164,7 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                     .await
                     .is_some_and(|p| p["puuid"] == account)
                 {
-                    data = session.build(
+                    data = progress::build(
                         &me,
                         &rank.unwrap_or_default(),
                         h.as_ref().map(|(rows, _)| rows.as_slice()),
@@ -131,8 +172,15 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                     if let Some(p) = data.as_mut() {
                         p.pages = crate::loadout::pages(&pages.unwrap_or_default());
                         let state = shared.lock().unwrap();
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
                         for (q, (id, _)) in p.queues.iter_mut().zip(QUEUES) {
                             q.history_ok &= h.as_ref().is_some_and(|(_, complete)| *complete);
+                            if state.db.daily(account, id, q, now).is_err() {
+                                q.history_ok = false;
+                            }
                             if let Some(total) =
                                 q.lp.and_then(|lp| progress::points(&q.tier, &q.division, lp))
                             {
@@ -166,6 +214,15 @@ async fn poll_rank(client: &Client, shared: &Shared, session: &mut Session) {
                 next = Instant::now() + Duration::from_secs(8);
             }
             let mut new = data.unwrap_or_default();
+            if !new.account.is_empty() && new.account != state.progress.account {
+                match state.db.activate(&new.account, &state.config) {
+                    Ok(config) => state.config = config,
+                    Err(_) => {
+                        new = Default::default();
+                        let _ = state.db.log("Falha ao carregar o perfil da conta");
+                    }
+                }
+            }
             for (q, (id, _)) in new.queues.iter_mut().zip(QUEUES) {
                 q.goal = state.db.goal(&new.account, id).unwrap_or_default();
             }

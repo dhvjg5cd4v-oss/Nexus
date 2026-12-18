@@ -16,7 +16,7 @@ const widgets = {
   rank: "Elo e LP",
   history: "Últimos 10",
   streak: "Winstreak",
-  session: "Sessão",
+  session: "Sessão diária",
   goal: "Meta",
   live: "Partida ao vivo",
 };
@@ -42,6 +42,7 @@ type Queue = Pick<
   | "wins"
   | "losses"
   | "delta"
+  | "partial_lp"
   | "goal"
   | "points"
   | "streak"
@@ -188,11 +189,11 @@ function Panel({
           )}
           {has("session") && (
             <div className="hudRow">
-              Sessão
+              Hoje
               <b>
                 {q.wins ?? "—"}V · {q.losses ?? "—"}D ·{" "}
                 {(q.delta ?? 0) > 0 ? "+" : ""}
-                {q.delta ?? "—"} LP
+                {q.delta ?? "—"} LP{q.partial_lp ? " (parcial)" : ""}
               </b>
             </div>
           )}

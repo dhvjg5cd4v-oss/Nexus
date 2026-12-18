@@ -1,4 +1,4 @@
-use nexus::{progress::Session, storage::Store};
+use nexus::{progress::build, storage::Store};
 use serde_json::{json, Value};
 
 fn entry(i: u64) -> Value {
@@ -8,13 +8,12 @@ fn entry(i: u64) -> Value {
         "goldEarned":10000+i,"totalDamageDealtToChampions":20000,"visionScore":12}}]})
 }
 fn report(games: &[Value]) -> nexus::progress::Progress {
-    Session::default()
-        .build(
-            &json!({"puuid":"x","gameName":"Test"}),
-            &json!({}),
-            Some(games),
-        )
-        .unwrap()
+    build(
+        &json!({"puuid":"x","gameName":"Test"}),
+        &json!({}),
+        Some(games),
+    )
+    .unwrap()
 }
 #[test]
 fn comparisons_use_only_the_previous_ten_in_the_same_queue() {

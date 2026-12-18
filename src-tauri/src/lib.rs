@@ -1,6 +1,7 @@
 pub mod automation;
 pub mod lcu;
 pub mod loadout;
+pub mod notifications;
 pub mod overlay;
 pub mod progress;
 pub mod report;
@@ -11,6 +12,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    pub profile_id: i64,
+    pub notifications: notifications::Options,
     pub overlay: overlay::Options,
     pub accept: bool,
     pub delay: u64,
@@ -29,6 +32,8 @@ pub struct Config {
 }
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
+    #[serde(skip)]
+    pub pick_turn: bool,
     pub installed: bool,
     pub detected: bool,
     pub online: bool,

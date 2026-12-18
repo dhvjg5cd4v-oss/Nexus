@@ -17,6 +17,7 @@ impl Store {
         db.execute_batch("CREATE TABLE IF NOT EXISTS goals(account TEXT NOT NULL, queue INTEGER NOT NULL, target INTEGER NOT NULL, gain INTEGER NOT NULL, start INTEGER NOT NULL, PRIMARY KEY(account,queue))")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS personal_bests(account TEXT NOT NULL, queue INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(account,queue))")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS overlay_position(id INTEGER PRIMARY KEY,x INTEGER,y INTEGER)")?;
+        db.execute_batch(include_str!("daily.sql"))?;
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -29,11 +30,61 @@ impl Store {
             .unwrap_or(Ok(Config::default()))
     }
     pub fn save(&self, c: &Config) -> Result<()> {
-        self.0.execute(
-            "REPLACE INTO settings VALUES(1,?)",
-            [serde_json::to_string(c).map_err(|_| rusqlite::Error::InvalidQuery)?],
-        )?;
+        let tx = self.0.unchecked_transaction()?;
+        Self::save_config(&tx, c)?;
+        tx.commit()
+    }
+    fn save_config(tx: &rusqlite::Transaction, c: &Config) -> Result<()> {
+        let data = serde_json::to_string(c).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if c.profile_id != 0
+            && tx.execute(
+                "UPDATE account_profiles SET data=? WHERE id=?",
+                rusqlite::params![data, c.profile_id],
+            )? != 1
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        tx.execute("REPLACE INTO settings VALUES(1,?)", [data])?;
         Ok(())
+    }
+    pub fn activate(&self, account: &str, current: &Config) -> Result<Config> {
+        use rusqlite::OptionalExtension;
+        if account.is_empty() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let tx = self.0.unchecked_transaction()?;
+        let existing = tx
+            .query_row(
+                "SELECT id,data FROM account_profiles WHERE account=?",
+                [account],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        let mut c = if let Some((id, raw)) = existing {
+            let mut saved: Config =
+                serde_json::from_str(&raw).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            saved.profile_id = id;
+            saved
+        } else {
+            // Only the first account inherits pre-0.8 settings.
+            let mut created = if current.profile_id == 0 {
+                current.clone()
+            } else {
+                Config::default()
+            };
+            tx.execute(
+                "INSERT INTO account_profiles(account,data) VALUES(?,'{}')",
+                [account],
+            )?;
+            created.profile_id = tx.last_insert_rowid();
+            created
+        };
+        c.overlay = current.overlay.clone();
+        c.folder = current.folder.clone();
+        c.notifications = current.notifications.clone();
+        Self::save_config(&tx, &c)?;
+        tx.commit()?;
+        Ok(c)
     }
     pub fn log(&self, msg: &str) -> Result<()> {
         self.0.execute("INSERT INTO logs(msg) VALUES(?)", [msg])?;
@@ -159,6 +210,117 @@ impl Store {
     pub fn move_overlay(&self, x: i32, y: i32) -> Result<()> {
         self.0
             .execute("REPLACE INTO overlay_position VALUES(1,?,?)", [x, y])?;
+        Ok(())
+    }
+}
+
+impl Store {
+    pub fn local_day(&self) -> Result<String> {
+        self.0
+            .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+    }
+
+    pub fn daily(
+        &self,
+        account: &str,
+        queue: u64,
+        q: &mut crate::progress::Queue,
+        now: i64,
+    ) -> Result<()> {
+        use crate::progress::Day;
+        use rusqlite::{params, OptionalExtension};
+        let tx = self.0.unchecked_transaction()?;
+        let today: String =
+            tx.query_row("SELECT date(?1,'unixepoch','localtime')", [now], |r| {
+                r.get(0)
+            })?;
+        let key = params![account, queue, today];
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR IGNORE INTO daily_games
+                SELECT ?1,?2,?3,?4,date(?4,'unixepoch','localtime'),?5
+                WHERE date(?4,'unixepoch','localtime') BETWEEN date(?6,'-29 days') AND ?6",
+            )?;
+            for g in &q.results {
+                insert.execute(params![account, queue, g.id, g.ended, g.win, today])?;
+            }
+        }
+        tx.execute(
+            "DELETE FROM daily_games WHERE account=?1 AND queue=?2 AND day<date(?3,'-29 days')",
+            key,
+        )?;
+        tx.execute(
+            "DELETE FROM daily_rank WHERE account=?1 AND queue=?2 AND day<date(?3,'-29 days')",
+            key,
+        )?;
+        if let Some(points) = q.points {
+            // Never move the opening balance on reconnect. Prefer the last
+            // previous reading unless older games ended after that reading.
+            let changed = tx.execute(
+                "UPDATE daily_rank SET closing=?4,observed=?5
+              WHERE account=?1 AND queue=?2 AND day=?3",
+                params![account, queue, today, points, now],
+            )?;
+            if changed == 0 {
+                let prior=tx.query_row("SELECT value,stamp FROM (
+                    SELECT closing AS value,observed AS stamp FROM daily_rank
+                    WHERE account=?1 AND queue=?2 AND day< ?3
+                    UNION ALL SELECT points,observed FROM ladder
+                    WHERE account=?1 AND queue=?2 AND date(observed,'unixepoch','localtime')< ?3
+                ) WHERE stamp>=unixepoch(?3,'-1 day','utc')
+                AND NOT EXISTS(SELECT 1 FROM daily_games WHERE account=?1 AND queue=?2 AND day< ?3 AND ended>stamp)
+                ORDER BY stamp DESC LIMIT 1",key,|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?;
+                let first = tx
+                    .query_row(
+                        "SELECT points,observed FROM ladder WHERE account=?1 AND queue=?2
+                    AND date(observed,'unixepoch','localtime')=?3 ORDER BY id LIMIT 1",
+                        key,
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let (base, started) = prior.or(first).unwrap_or((points, now));
+                tx.execute(
+                    "INSERT INTO daily_rank VALUES(?,?,?,?,?,?,?)",
+                    params![account, queue, today, base, started, points, now],
+                )?;
+            }
+        }
+        let days = {
+            let mut stmt = tx.prepare(
+                "WITH totals AS (
+                SELECT day,sum(win) AS wins,sum(1-win) AS losses,min(ended) AS first_game
+                FROM daily_games WHERE account=?1 AND queue=?2 GROUP BY day
+            ), dates AS (
+                SELECT ?3 AS day UNION SELECT day FROM totals UNION
+                SELECT day FROM daily_rank WHERE account=?1 AND queue=?2 AND closing<>opening
+            )
+            SELECT d.day,coalesce(wins,0),coalesce(losses,0),closing-opening,
+                coalesce(first_game<=started,0)
+            FROM dates d LEFT JOIN totals t ON t.day=d.day
+            LEFT JOIN daily_rank r ON r.day=d.day AND r.account=?1 AND r.queue=?2
+            WHERE d.day<=?3 ORDER BY d.day DESC",
+            )?;
+            let rows = stmt.query_map(key, |r| {
+                Ok(Day {
+                    date: r.get(0)?,
+                    wins: r.get(1)?,
+                    losses: r.get(2)?,
+                    delta: r.get(3)?,
+                    partial_lp: r.get(4)?,
+                })
+            })?;
+            rows.collect::<Result<Vec<_>>>()?
+        };
+        tx.commit()?;
+        if let Some(d) = days.first() {
+            if q.history_ok || d.wins + d.losses > 0 {
+                q.wins = Some(d.wins);
+                q.losses = Some(d.losses);
+            }
+            q.delta = d.delta;
+            q.partial_lp = d.partial_lp;
+        }
+        q.days = days;
         Ok(())
     }
 }

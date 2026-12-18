@@ -1,5 +1,5 @@
 use nexus::{
-    progress::{live, Session},
+    progress::{build, live},
     storage::Store,
 };
 use serde_json::json;
@@ -13,9 +13,7 @@ fn ranked_history_is_personal_sorted_input_and_queue_specific() {
     games.push(loss.clone());
     loss["queueId"] = json!(440);
     games.insert(1, loss);
-    let p = Session::default()
-        .build(&me, &json!({}), Some(&games))
-        .unwrap();
+    let p = build(&me, &json!({}), Some(&games)).unwrap();
     assert_eq!(p.name, "Demo#BR1");
     assert_eq!(p.queues[0].games.len(), 10);
     assert_eq!(p.queues[0].games[0].kda, Some([4, 2, 5]));
@@ -26,23 +24,22 @@ fn ranked_history_is_personal_sorted_input_and_queue_specific() {
 }
 #[test]
 fn promotion_and_switching_accounts() {
-    let mut s = Session::default();
+    let db = Store::open(":memory:".as_ref()).unwrap();
     let me = json!({"puuid":"a","gameName":"Demo"});
     let mut r = json!({"queueMap":{"RANKED_SOLO_5x5":{"tier":"GOLD","division":"II","leaguePoints":94,"wins":13,"losses":8}}});
-    s.build(&me, &r, None).unwrap();
+    let mut first = build(&me, &r, None).unwrap();
+    db.daily("a", 420, &mut first.queues[0], 1700000000)
+        .unwrap();
     r["queueMap"]["RANKED_SOLO_5x5"] =
         json!({"tier":"GOLD","division":"I","leaguePoints":16,"wins":14,"losses":8});
-    let p = s.build(&me, &r, None).unwrap();
+    let mut p = build(&me, &r, None).unwrap();
+    db.daily("a", 420, &mut p.queues[0], 1700000010).unwrap();
     assert_eq!(p.queues[0].delta, Some(22));
-    assert_eq!(p.queues[0].wins, Some(1));
     assert!(!p.queues[0].history_ok);
-    assert_eq!(
-        s.build(&json!({"puuid":"b","gameName":"Demo"}), &r, None)
-            .unwrap()
-            .queues[0]
-            .delta,
-        Some(0)
-    );
+    let mut other = build(&json!({"puuid":"b","gameName":"Demo"}), &r, None).unwrap();
+    db.daily("b", 420, &mut other.queues[0], 1700000010)
+        .unwrap();
+    assert_eq!(other.queues[0].delta, Some(0));
 }
 #[test]
 fn live_uses_only_unique_active_player() {

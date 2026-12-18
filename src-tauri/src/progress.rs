@@ -1,6 +1,5 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
 
 pub const QUEUES: [(u64, &str); 2] = [(420, "RANKED_SOLO_5x5"), (440, "RANKED_FLEX_SR")];
 
@@ -16,6 +15,10 @@ pub struct Progress {
 }
 #[derive(Serialize)]
 pub struct Queue {
+    #[serde(skip)]
+    pub results: Vec<Finished>,
+    pub days: Vec<Day>,
+    pub partial_lp: bool,
     pub records: crate::report::Records,
     pub points: Option<i64>,
     pub goal: Option<Goal>,
@@ -173,97 +176,109 @@ pub(crate) fn points(tier: &str, division: &str, lp: i64) -> Option<i64> {
         .position(|x| *x == division)?;
     Some((tier * 400 + div * 100) as i64 + lp)
 }
-#[derive(Default)]
-pub struct Session(HashMap<(String, u64), [Option<i64>; 3]>);
-impl Session {
-    pub fn build(
-        &mut self,
-        me: &Value,
-        rank: &Value,
-        history: Option<&[Value]>,
-    ) -> Option<Progress> {
-        let account = me["puuid"].as_str().filter(|s| !s.is_empty())?;
-        let mut name = me["gameName"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .or_else(|| me["displayName"].as_str())?
-            .to_owned();
-        if let Some(tag) = me["tagLine"].as_str().filter(|s| !s.is_empty()) {
-            name.push('#');
-            name.push_str(tag);
-        }
-        let mut result = Progress {
-            account: account.into(),
-            name,
-            icon: me["profileIconId"].as_u64(),
-            ..Default::default()
-        };
-        for (qid, key) in QUEUES {
-            let r = rank["queueMap"]
-                .get(key)
-                .or_else(|| {
-                    rank["queues"]
-                        .as_array()?
-                        .iter()
-                        .find(|q| q["queueType"] == key)
-                })
-                .unwrap_or(&Value::Null);
-            let tier = r["tier"].as_str().unwrap_or("");
-            let div = r["division"]
-                .as_str()
-                .or_else(|| r["rank"].as_str())
-                .unwrap_or("");
-            let lp = r["leaguePoints"].as_i64().filter(|x| {
-                (0..=100000).contains(x) && !tier.is_empty() && tier != "NONE" && tier != "UNRANKED"
-            });
-            let start = self.0.entry((account.into(), qid)).or_default();
-            let delta = lp
-                .and_then(|n| points(tier, div, n))
-                .map(|p| p - *start[0].get_or_insert(p));
-            let mut count = |key: &str, index: usize| {
-                let n = r[key].as_i64().filter(|n| *n >= 0)?;
-                u64::try_from(n - *start[index].get_or_insert(n)).ok()
-            };
-            let mut games = Vec::new();
-            let mut history_ok = history.is_some();
-            for g in history.unwrap_or_default().iter().filter(|g| {
-                g["queueId"] == qid
-                    && g["endOfGameResult"] != "Abort_AntiCheatExit"
-                    && g["endOfGameResult"] != "Abort_TooFewPlayers"
-                    && g["endOfGameResult"] != "Remake"
-            }) {
-                if let Some(row) = game(g, me) {
-                    games.push(row)
-                } else {
-                    history_ok = false;
-                    break;
-                }
-            }
-            let streak = games.iter().take_while(|g| g.win).count();
-            let ongoing = streak > 0 && streak == games.len();
-            let pool = pool(&games);
-            let records = crate::report::records(&games);
-            crate::report::compare(&mut games);
-            games.truncate(10);
-            result.queues.push(Queue {
-                records,
-                pool,
-                goal: None,
-                points: lp.and_then(|n| points(tier, div, n)),
-                tier: tier.into(),
-                division: div.into(),
-                lp,
-                delta,
-                wins: count("wins", 1),
-                losses: count("losses", 2),
-                games,
-                streak,
-                ongoing,
-                history_ok,
-                series: Vec::new(),
-                changes: vec![],
-            });
-        }
-        Some(result)
+pub struct Finished {
+    pub id: i64,
+    pub ended: i64,
+    pub win: bool,
+}
+#[derive(Serialize)]
+pub struct Day {
+    pub date: String,
+    pub wins: u64,
+    pub losses: u64,
+    pub delta: Option<i64>,
+    pub partial_lp: bool,
+}
+
+pub fn build(me: &Value, rank: &Value, history: Option<&[Value]>) -> Option<Progress> {
+    let account = me["puuid"].as_str().filter(|s| !s.is_empty())?;
+    let mut name = me["gameName"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| me["displayName"].as_str())?
+        .to_owned();
+    if let Some(tag) = me["tagLine"].as_str().filter(|s| !s.is_empty()) {
+        name.push('#');
+        name.push_str(tag);
     }
+    let mut result = Progress {
+        account: account.into(),
+        name,
+        icon: me["profileIconId"].as_u64(),
+        ..Default::default()
+    };
+    for (qid, key) in QUEUES {
+        let r = rank["queueMap"]
+            .get(key)
+            .or_else(|| {
+                rank["queues"]
+                    .as_array()?
+                    .iter()
+                    .find(|q| q["queueType"] == key)
+            })
+            .unwrap_or(&Value::Null);
+        let tier = r["tier"].as_str().unwrap_or("");
+        let div = r["division"]
+            .as_str()
+            .or_else(|| r["rank"].as_str())
+            .unwrap_or("");
+        let lp = r["leaguePoints"].as_i64().filter(|x| {
+            (0..=100000).contains(x) && !tier.is_empty() && tier != "NONE" && tier != "UNRANKED"
+        });
+        let mut results = Vec::new();
+        let mut games = Vec::new();
+        let mut history_ok = history.is_some();
+        for g in history.unwrap_or_default().iter().filter(|g| {
+            g["queueId"] == qid
+                && g["endOfGameResult"] != "Abort_AntiCheatExit"
+                && g["endOfGameResult"] != "Abort_TooFewPlayers"
+                && g["endOfGameResult"] != "Remake"
+        }) {
+            if let Some(row) = game(g, me) {
+                let ended = row
+                    .date
+                    .and_then(|ms| (ms / 1000).checked_add(row.seconds.unwrap_or(0)))
+                    .and_then(|t| i64::try_from(t).ok());
+                if let (Some(id), Some(ended)) = (g["gameId"].as_i64().filter(|id| *id > 0), ended)
+                {
+                    results.push(Finished {
+                        id,
+                        ended,
+                        win: row.win,
+                    });
+                }
+                games.push(row)
+            } else {
+                history_ok = false;
+            }
+        }
+        let streak = games.iter().take_while(|g| g.win).count();
+        let ongoing = streak > 0 && streak == games.len();
+        let pool = pool(&games);
+        let records = crate::report::records(&games);
+        crate::report::compare(&mut games);
+        games.truncate(10);
+        result.queues.push(Queue {
+            records,
+            pool,
+            goal: None,
+            points: lp.and_then(|n| points(tier, div, n)),
+            tier: tier.into(),
+            division: div.into(),
+            lp,
+            results,
+            days: vec![],
+            partial_lp: false,
+            delta: None,
+            wins: None,
+            losses: None,
+            games,
+            streak,
+            ongoing,
+            history_ok,
+            series: Vec::new(),
+            changes: vec![],
+        });
+    }
+    Some(result)
 }

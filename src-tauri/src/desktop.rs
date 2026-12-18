@@ -11,6 +11,7 @@ use tauri::{
     tray::TrayIconBuilder,
     Manager,
 };
+use tauri_plugin_notification::NotificationExt;
 #[tauri::command]
 fn snapshot(
     handle: tauri::AppHandle,
@@ -66,6 +67,9 @@ fn set_goal(
 #[tauri::command]
 fn save(state: tauri::State<Shared>, config: Config) -> Result<(), String> {
     let mut app = state.lock().unwrap();
+    if config.profile_id != app.config.profile_id {
+        return Err("O perfil mudou. Confira a conta ativa.".into());
+    }
     app.db.save(&config).map_err(|_| "Erro ao salvar")?;
     app.config = config;
     Ok(())
@@ -75,8 +79,18 @@ fn pause(state: tauri::State<Shared>, value: bool) {
     let mut app = state.lock().unwrap();
     app.paused = value;
 }
+#[tauri::command]
+fn test_notification(app: tauri::AppHandle) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title("Nexus")
+        .body("Teste de notificações do Windows.")
+        .show()
+        .map_err(|_| "Não foi possível enviar a notificação.".into())
+}
 pub fn start() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
@@ -85,7 +99,20 @@ pub fn start() {
             std::fs::create_dir_all(&dir)?;
             let db = Store::open(&dir.join("nexus.db"))?;
             let config = db.load()?;
+            let (notices, mut rx) = tokio::sync::mpsc::channel::<&'static str>(8);
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while let Some(message) = rx.recv().await {
+                    let _ = handle
+                        .notification()
+                        .builder()
+                        .title("Nexus")
+                        .body(message)
+                        .show();
+                }
+            });
             let shared = Arc::new(Mutex::new(State {
+                notices,
                 paused: false,
                 config,
                 db,
@@ -140,6 +167,7 @@ pub fn start() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            test_notification,
             snapshot,
             save,
             pause,

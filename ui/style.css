@@ -763,3 +763,40 @@ aside h2 img {
 .best img {
   width: 40px;
 }
+.profileTag {
+  margin: 0 0 16px;
+  color: var(--mint);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dayScroll {
+  overflow-x: auto;
+  margin-bottom: 18px;
+}
+.dayTable {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dayTable :is(th, td) {
+  padding: 14px 7px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+.dayTable th:first-child {
+  text-align: left;
+}
+.dayTable thead {
+  color: var(--dim);
+  font-size: 12px;
+}
+.dayTable tbody tr:first-child {
+  background: #193635;
+}
+.dayTable .gain {
+  color: var(--mint);
+}
+.dayTable .drop {
+  color: #ffa2a8;
+}

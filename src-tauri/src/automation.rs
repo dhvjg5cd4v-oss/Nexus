@@ -6,6 +6,7 @@ use std::{
 };
 #[derive(Default)]
 pub struct Engine {
+    pub(crate) profile_id: i64,
     pub loadouts: crate::loadout::Tracker,
     started: Option<(u64, u64, Kind, Instant)>,
     ready: Option<Instant>,

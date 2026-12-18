@@ -1,5 +1,5 @@
 use nexus::{
-    progress::{Goal, Session},
+    progress::{build, Goal},
     storage::Store,
 };
 use serde_json::json;
@@ -38,9 +38,7 @@ fn pool_uses_more_than_last_ten_and_ignores_remakes() {
     let mut flex = row;
     flex["queueId"] = json!(440);
     games.push(flex);
-    let data = Session::default()
-        .build(&me, &ranked, Some(&games))
-        .unwrap();
+    let data = build(&me, &ranked, Some(&games)).unwrap();
     let q = &data.queues[0];
     assert_eq!(q.points, Some(2478));
     assert_eq!(q.games.len(), 10);
@@ -58,9 +56,7 @@ fn pool_uses_more_than_last_ten_and_ignores_remakes() {
 fn missing_stats_never_become_zero_deaths() {
     let me = json!({"puuid":"demo","gameName":"Demo"});
     let games = [json!({"queueId":420,"participants":[{"championId":99,"stats":{"win":false}}]})];
-    let data = Session::default()
-        .build(&me, &json!({}), Some(&games))
-        .unwrap();
+    let data = build(&me, &json!({}), Some(&games)).unwrap();
     let q = &data.queues[0];
     assert_eq!(q.points, None);
     assert_eq!(q.pool[0].totals, None);

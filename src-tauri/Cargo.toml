@@ -1,6 +1,6 @@
 [package]
 name="nexus"
-version="0.7.0"
+version="0.8.0"
 edition="2021"
 
 [dependencies]
@@ -17,6 +17,7 @@ rusqlite={version="0.32",features=["bundled"]}
 [target.'cfg(windows)'.dependencies]
 tauri={version="2.13",features=["tray-icon"]}
 tauri-plugin-global-shortcut="2"
+tauri-plugin-notification="2"
 tauri-plugin-autostart="2.7"
 tauri-plugin-updater="2.14.1"
 windows-sys={version="0.61",features=["Win32_Foundation","Win32_Storage_FileSystem","Win32_System_Diagnostics_ToolHelp","Win32_System_Threading"]}

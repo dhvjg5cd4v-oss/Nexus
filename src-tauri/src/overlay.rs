@@ -101,7 +101,7 @@ impl Options {
                     .map(|g| json!({"win":g.win}))
                     .collect();
                 json!({
-                    "tier":q.tier,"division":q.division,"lp":q.lp,"delta":q.delta,
+                    "tier":q.tier,"division":q.division,"lp":q.lp,"delta":q.delta,"partial_lp":q.partial_lp,
                     "wins":q.wins,"losses":q.losses,"streak":q.streak,"ongoing":q.ongoing,
                     "points":q.points,"goal":q.goal,"games":games
                 })
