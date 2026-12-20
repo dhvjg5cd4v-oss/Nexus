@@ -1,4 +1,4 @@
-# Nexus 1.3.0
+# Nexus 1.4.0
 
 Companion independente para League of Legends no Windows 11 x64. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -40,6 +40,12 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 3. Escolha dois feitiços diferentes para D e F. Na Jungle, inclua Golpear. Feitiços ausentes do inventário ou pares incompletos bloqueiam o envio. A configuração de feitiços é compartilhada entre contas. Confira os perfis antes de ativar.
 4. No **Dashboard**, ligue Auto Runas e Auto Spells de forma independente. Ambos começam desligados. O Nexus aguarda a confirmação do campeão na seleção, inclusive manual, e verifica o turno concluído. Faz uma tentativa por recurso, campeão e partida. Mudanças posteriores no LoL não são reaplicadas continuamente. Consulte os eventos e confira o resultado no cliente antes do carregamento.
 5. Os atrasos de Auto Pick e Auto Ban vão de 0 a 10.000 ms desde a primeira observação do turno ativo. O pré-pick permanece imediato. A medição é aproximada. Um atraso alto pode ultrapassar o tempo restante.
+
+## Nexus 1.4.0 • Calendário de partidas
+
+Em Progresso → Calendário, consulte o mês atual e os 11 anteriores por conta e fila. Verde indica ganho de LP, vermelho indica perda. Dias neutros ou sem leituras ficam sem destaque. Selecione um dia para consultar o placar, o aproveitamento, a duração e o saldo de LP. A semana vai de segunda a domingo e pode atravessar o mês. Os totais usam os registros locais disponíveis. Um asterisco indica dados parciais conhecidos. Cada sessão é um dia local com partidas. A melhor e a pior sessão do mês usam os saldos completos de LP.
+
+A migração mantém os resultados salvos e preenche durações antigas quando a partida volta a aparecer no cliente. Dias apagados antes da atualização podem não ser recuperáveis. As mudanças de divisão e elo passam a ser registradas na 1.4.0 por horário de observação. Entre duas leituras, mudanças intermediárias podem passar despercebidas. Reinícios de temporada também podem aparecer como mudanças de elo.
 
 ## Nexus 1.3.0 • Análise de desempenho
 
@@ -93,7 +99,7 @@ Use **Dashboard → Automações → Ajustar atrasos** para editar os tempos. A 
 ## Nexus 0.8.0 • Sessão diária, perfis e notificações
 
 - **Hoje** no Progresso e no overlay acumula vitórias, derrotas e saldo de LP por conta e fila. Os totais sobrevivem ao relog e à reinicialização do Nexus. A virada acontece à meia-noite local do Windows. Partidas contam no dia em que terminam.
-- **Progresso → Por dia** mostra as datas disponíveis dos últimos 30 dias, com jogos, placar, percentual de vitórias e saldo de LP. O histórico depende do cliente. O Nexus sinaliza saldo parcial quando faltou uma leitura de elo antes da primeira partida.
+- **Progresso → Calendário → Resultados diários** mostra as datas disponíveis dos últimos 30 dias, com jogos, placar, percentual de vitórias e saldo de LP. O histórico depende do cliente. O Nexus sinaliza saldo parcial quando faltou uma leitura de elo antes da primeira partida.
 - **Perfis por conta** separam escolhas, banimentos, runas, feitiços, automações, atrasos e liberação de versão. A primeira conta identificada herda os ajustes anteriores. As demais começam com automações desligadas. Confira a conta ao atualizar.
 - **Configurações → Notificações do Windows** permite ativar avisos de partida encontrada, seleção de campeões, turno de pick e fim de partida. Os avisos começam desligados e há um botão de teste.
 
@@ -138,7 +144,7 @@ A tabela agrupa as partidas válidas da fila selecionada entre até 60 jogos rec
 
 O perfil e o elo usam GET em /lol-summoner/v1/current-summoner e /lol-ranked/v1/current-ranked-stats. O histórico usa /lol-match-history/v1/products/lol/{current-summoner ou PUUID}/matches em três páginas iniciais, com extensão até 15 páginas se ainda houver partidas recentes. O painel mostra até dez partidas da fila. O sinal + marca o limite inferior da sequência quando todas as partidas disponíveis são vitórias. O resultado depende da cobertura e do atraso do histórico local.
 
-A sessão diária identifica os resultados pelo ID de cada partida antes de limitar a lista visual a dez. O SQLite guarda por conta e fila até 30 dias de IDs, resultados e horários de término (início quando falta a duração), além de leituras de abertura e fechamento de elo. Remakes identificados são excluídos. A cada atualização, o Nexus tenta recuperar os jogos disponíveis no cliente e preserva os resultados já registrados. O saldo compara a leitura atual com o último elo conhecido do dia anterior quando não há jogos intermediários conhecidos ou com a primeira leitura do dia. Sem leitura anterior à primeira partida, o saldo é parcial. O histórico de partidas isoladamente não informa o ganho individual de LP. A virada é detectada na atualização seguinte do cliente. O saldo considera 100 LP por divisão até Mestre. Reinícios de temporada podem distorcer o saldo. O SQLite guarda o PUUID, a fila e leituras de pontos com horário. A cada atualização da fila, mantém até 31 dias de leituras e preserva as últimas 11 mesmo que mais antigas. O gráfico mostra o saldo desde a primeira leitura nas últimas 24 horas, 7 dias ou 30 dias. Cada mudança de pontos e a primeira leitura após 24 horas sem registro geram uma amostra. Dados anteriores à 0.4.0 não têm horário e aparecem somente nas variações. Cada variação pode cobrir várias partidas. O perfil e o placar ao vivo ficam em memória.
+A sessão diária identifica os resultados pelo ID de cada partida antes de limitar a lista visual a dez. O SQLite guarda por conta e fila o mês atual e os 11 anteriores, mais seis dias para completar a primeira semana, com IDs, resultados, durações disponíveis e horários de término (início quando falta a duração), além de leituras de abertura e fechamento de elo. Remakes identificados são excluídos. A cada atualização, o Nexus tenta recuperar os jogos disponíveis no cliente e preserva os resultados já registrados. O saldo compara a leitura atual com o último elo conhecido do dia anterior quando não há jogos intermediários conhecidos ou com a primeira leitura do dia. Sem leitura anterior à primeira partida, o saldo é parcial. O histórico de partidas isoladamente não informa o ganho individual de LP. A virada é detectada na atualização seguinte do cliente. O saldo considera 100 LP por divisão até Mestre. Reinícios de temporada podem distorcer o saldo. O SQLite guarda o PUUID, a fila e leituras de pontos com horário. A cada atualização da fila, mantém até 31 dias de leituras e preserva as últimas 11 mesmo que mais antigas. O gráfico mostra o saldo desde a primeira leitura nas últimas 24 horas, 7 dias ou 30 dias. Cada mudança de pontos e a primeira leitura após 24 horas sem registro geram uma amostra. Dados anteriores à 0.4.0 não têm horário e aparecem somente nas variações. Cada variação pode cobrir várias partidas. O perfil e o placar ao vivo ficam em memória.
 
 Durante InProgress, o Nexus consulta por HTTPS a Live Client Data API local na porta 2999 em /liveclientdata/allgamedata, com cliente separado sem credenciais da LCU. Somente os dados do jogador ativo são exibidos. Sem identificação única ou conexão válida, o painel aguarda dados. A consulta é independente da seleção de campeões.
 
@@ -168,6 +174,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 - GET em /lol-perks/v1/pages e /lol-collections/v1/inventories/{summonerId}/spells. PUT em /lol-perks/v1/currentpage e PATCH em /lol-champ-select/v1/session/my-selection para os dois feitiços.
 
 ## Estado da validação
+
+Na 1.4.0 passaram 59 testes Rust e 11 testes com `node --experimental-strip-types --test tests/*.mjs`, incluindo migração do SQLite, deduplicação, virada de ano, semanas e elos superiores. Build concluído. A simulação em Chromium entre 760 e 1500 px cobriu a troca de mês, dia e fila, os limites do calendário, a tabela diária e a aba Desempenho. A instalação no Windows e o histórico real da LCU ainda precisam de validação.
 
 Na 1.3.0 passaram 57 testes Rust e 7 testes com `node --experimental-strip-types --test tests/*.mjs`. Build da interface concluído. Simulação em Chromium entre 760 e 1500 px cobriu a troca de fila, horários, dias, seleção de relatório e dados insuficientes. Linhas do tempo e adversários validados com dados sintéticos. Ainda falta validar a instalação e o retorno da LCU real no Windows.
 
@@ -211,8 +219,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 1.3.0 release/Nexus_1.3.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 1.4.0 release/Nexus_1.4.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.3.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.4.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

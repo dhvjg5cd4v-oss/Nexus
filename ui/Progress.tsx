@@ -1,3 +1,5 @@
+import { Calendar } from "./Calendar";
+import { shift, type Day, type Step } from "./calendarMath";
 import { Performance } from "./Performance";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState, useEffect } from "react";
@@ -26,15 +28,9 @@ import {
   type Game,
   type Records,
 } from "./MatchReport";
-type Day = {
-  date: string;
-  wins: number;
-  losses: number;
-  delta: number | null;
-  partial_lp: boolean;
-};
 type Queue = {
   days: Day[];
+  steps: Step[];
   partial_lp: boolean;
   records: Records;
   goal: Goal | null;
@@ -68,14 +64,25 @@ export function sample(playing: boolean): Stats {
   const queue = (flex: boolean): Queue => ({
     records: exampleRecords(flex),
     partial_lp: false,
-    days: Array.from({ length: 6 }, (_, i) => {
+    steps: [
+      {
+        stamp: new Date().toLocaleDateString("sv-SE") + " 14:12:00",
+        before: flex ? 13 : 23,
+        after: flex ? 12 : 24,
+      },
+    ],
+    days: Array.from({ length: 34 }, (_, i) => {
       const date = new Date();
       date.setDate(date.getDate() - i);
+      const count = i ? (i % 5) + 2 : flex ? 1 : 20;
+      const wins = i ? i % count : flex ? 0 : 17;
       return {
+        timed: count,
+        seconds: count * 1850,
         date: date.toLocaleDateString("sv-SE"),
-        wins: i ? i + 1 : flex ? 0 : 17,
-        losses: i ? (i % 3) + 1 : flex ? 1 : 3,
-        delta: i ? i * 12 - 25 : flex ? -16 : 242,
+        wins,
+        losses: count - wins,
+        delta: i ? (2 * wins - count) * 20 : flex ? -16 : 242,
         partial_lp: false,
       };
     }),
@@ -275,7 +282,7 @@ export function Progress({
             "Visão geral",
             "Pós-partida",
             "Recordes",
-            "Por dia",
+            "Calendário",
             "Desempenho",
           ].map((label, i) => (
             <button
@@ -321,59 +328,73 @@ export function Progress({
           cdn={cdn}
         />
       ) : tab === 3 ? (
-        <section>
-          <h3>Resultados diários</h3>
-          <p>Últimos 30 dias · {index ? "Flex" : "Solo/Duo"} · horário local</p>
-          <div className="dayScroll">
-            <table className="dayTable">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Jogos</th>
-                  <th>Placar</th>
-                  <th>Vitórias</th>
-                  <th>Saldo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {q.days.map((d, i) => {
-                  const n = d.wins + d.losses,
-                    missing = !i && q.wins == null;
-                  return (
-                    <tr key={d.date}>
-                      <th>
-                        {i === 0
-                          ? "Hoje"
-                          : d.date.split("-").reverse().join("/")}
-                      </th>
-                      <td>{missing ? "—" : n}</td>
-                      <td>
-                        {missing ? "—" : d.wins + "V · " + d.losses + "D"}
-                      </td>
-                      <td>{n ? Math.round((100 * d.wins) / n) + "%" : "—"}</td>
-                      <td
-                        className={
-                          d.delta && d.delta > 0
-                            ? "gain"
-                            : d.delta && d.delta < 0
-                              ? "drop"
-                              : ""
-                        }
-                      >
-                        {signed(d.delta)} LP{d.partial_lp ? "*" : ""}
-                      </td>
+        <>
+          <Calendar
+            key={JSON.stringify([stats.name, index])}
+            days={q.days}
+            steps={q.steps ?? []}
+            partial={!q.history_ok}
+          />
+          <section>
+            <details>
+              <summary>Resultados diários · últimos 30 dias</summary>
+              <div className="dayScroll">
+                <table className="dayTable">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Jogos</th>
+                      <th>Placar</th>
+                      <th>Vitórias</th>
+                      <th>Saldo</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!q.history_ok && <p>Histórico parcial ou indisponível.</p>}
-          <small>
-            O dia é definido pelo fim da partida. * Saldo parcial desde a
-            primeira leitura de LP disponível. Um traço indica falta de dados.
-          </small>
-        </section>
+                  </thead>
+                  <tbody>
+                    {q.days
+                      .filter((d) => d.date >= shift(q.days[0].date, -29))
+                      .map((d, i) => {
+                        const n = d.wins + d.losses,
+                          missing = !i && q.wins == null;
+                        return (
+                          <tr key={d.date}>
+                            <th>
+                              {i === 0
+                                ? "Hoje"
+                                : d.date.split("-").reverse().join("/")}
+                            </th>
+                            <td>{missing ? "—" : n}</td>
+                            <td>
+                              {missing ? "—" : d.wins + "V · " + d.losses + "D"}
+                            </td>
+                            <td>
+                              {n ? Math.round((100 * d.wins) / n) + "%" : "—"}
+                            </td>
+                            <td
+                              className={
+                                d.delta && d.delta > 0
+                                  ? "gain"
+                                  : d.delta && d.delta < 0
+                                    ? "drop"
+                                    : ""
+                              }
+                            >
+                              {signed(d.delta)} LP{d.partial_lp ? "*" : ""}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+              {!q.history_ok && <p>Histórico parcial ou indisponível.</p>}
+              <small>
+                O dia é definido pelo fim da partida. * Saldo parcial desde a
+                primeira leitura de LP disponível. Um traço indica falta de
+                dados.
+              </small>
+            </details>
+          </section>
+        </>
       ) : tab === 2 ? (
         <RecordBook records={q.records} champ={champ} cdn={cdn} />
       ) : (

@@ -18,6 +18,13 @@ impl Store {
         db.execute_batch("CREATE TABLE IF NOT EXISTS personal_bests(account TEXT NOT NULL, queue INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(account,queue))")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS overlay_position(id INTEGER PRIMARY KEY,x INTEGER,y INTEGER)")?;
         db.execute_batch(include_str!("daily.sql"))?;
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('daily_games') WHERE name='duration')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            db.execute_batch("ALTER TABLE daily_games ADD COLUMN duration INTEGER")?;
+        }
         Ok(Self(db))
     }
     pub fn load(&self) -> Result<Config> {
@@ -241,20 +248,24 @@ impl Store {
         let key = params![account, queue, today];
         {
             let mut insert = tx.prepare(
-                "INSERT OR IGNORE INTO daily_games
-                SELECT ?1,?2,?3,?4,date(?4,'unixepoch','localtime'),?5
-                WHERE date(?4,'unixepoch','localtime') BETWEEN date(?6,'-29 days') AND ?6",
+                "INSERT INTO daily_games(account,queue,game,ended,day,win,duration)
+                SELECT ?1,?2,?3,?4,date(?4,'unixepoch','localtime'),?5,?7
+                WHERE date(?4,'unixepoch','localtime') BETWEEN date(?6,'start of month','-11 months','-6 days') AND ?6
+                ON CONFLICT(account,queue,game) DO UPDATE SET duration=excluded.duration,ended=excluded.ended,day=excluded.day
+                WHERE daily_games.duration IS NULL AND excluded.duration IS NOT NULL",
             )?;
             for g in &q.results {
-                insert.execute(params![account, queue, g.id, g.ended, g.win, today])?;
+                insert.execute(params![
+                    account, queue, g.id, g.ended, g.win, today, g.duration
+                ])?;
             }
         }
         tx.execute(
-            "DELETE FROM daily_games WHERE account=?1 AND queue=?2 AND day<date(?3,'-29 days')",
+            "DELETE FROM daily_games WHERE account=?1 AND queue=?2 AND day<date(?3,'start of month','-11 months','-6 days')",
             key,
         )?;
         tx.execute(
-            "DELETE FROM daily_rank WHERE account=?1 AND queue=?2 AND day<date(?3,'-29 days')",
+            "DELETE FROM daily_rank WHERE account=?1 AND queue=?2 AND day<date(?3,'start of month','-11 months','-6 days')",
             key,
         )?;
         if let Some(points) = q.points {
@@ -289,17 +300,52 @@ impl Store {
                 )?;
             }
         }
+        // Store rank labels independently of LP, including changes within a day.
+        if let Some(grade) =
+            crate::progress::grade(&q.tier, &q.division).filter(|_| q.points.is_some())
+        {
+            tx.execute(
+                "INSERT INTO rank_steps(account,queue,observed,grade)
+              SELECT ?1,?2,?3,?4 WHERE ?4 IS NOT (SELECT grade FROM rank_steps
+              WHERE account=?1 AND queue=?2 ORDER BY id DESC LIMIT 1)",
+                params![account, queue, now, grade],
+            )?;
+        }
+        // Retain the preceding observation as a baseline for the oldest month.
+        tx.execute(
+            "DELETE FROM rank_steps WHERE account=?1 AND queue=?2 AND id<(
+          SELECT max(id) FROM rank_steps WHERE account=?1 AND queue=?2
+          AND observed<unixepoch(?3,'start of month','-11 months','utc'))",
+            key,
+        )?;
+        let steps = {
+            let mut query = tx.prepare(
+                "WITH transitions AS (
+            SELECT id,datetime(observed,'unixepoch','localtime') AS stamp,grade,
+            lag(grade) OVER (ORDER BY id) AS previous FROM rank_steps WHERE account=?1 AND queue=?2)
+            SELECT stamp,previous,grade FROM transitions WHERE previous IS NOT NULL
+            AND stamp>=date(?3,'start of month','-11 months') ORDER BY id DESC",
+            )?;
+            let rows = query.query_map(key, |r| {
+                Ok(crate::progress::RankStep {
+                    stamp: r.get(0)?,
+                    before: r.get(1)?,
+                    after: r.get(2)?,
+                })
+            })?;
+            rows.collect::<Result<Vec<_>>>()?
+        };
         let days = {
             let mut stmt = tx.prepare(
                 "WITH totals AS (
-                SELECT day,sum(win) AS wins,sum(1-win) AS losses,min(ended) AS first_game
+                SELECT day,sum(win) AS wins,sum(1-win) AS losses,min(ended) AS first_game,max(ended) AS last_game,sum(duration) AS seconds,count(duration) AS timed
                 FROM daily_games WHERE account=?1 AND queue=?2 GROUP BY day
             ), dates AS (
                 SELECT ?3 AS day UNION SELECT day FROM totals UNION
                 SELECT day FROM daily_rank WHERE account=?1 AND queue=?2 AND closing<>opening
             )
             SELECT d.day,coalesce(wins,0),coalesce(losses,0),closing-opening,
-                coalesce(first_game<=started,0)
+                coalesce(first_game<=started OR last_game>observed,0),seconds,coalesce(timed,0)
             FROM dates d LEFT JOIN totals t ON t.day=d.day
             LEFT JOIN daily_rank r ON r.day=d.day AND r.account=?1 AND r.queue=?2
             WHERE d.day<=?3 ORDER BY d.day DESC",
@@ -311,6 +357,8 @@ impl Store {
                     losses: r.get(2)?,
                     delta: r.get(3)?,
                     partial_lp: r.get(4)?,
+                    seconds: r.get(5)?,
+                    timed: r.get(6)?,
                 })
             })?;
             rows.collect::<Result<Vec<_>>>()?
@@ -324,6 +372,7 @@ impl Store {
             q.delta = d.delta;
             q.partial_lp = d.partial_lp;
         }
+        q.steps = steps;
         q.days = days;
         Ok(())
     }

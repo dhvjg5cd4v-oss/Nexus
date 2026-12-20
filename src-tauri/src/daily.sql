@@ -13,3 +13,8 @@ CREATE TABLE IF NOT EXISTS daily_rank (
 CREATE TABLE IF NOT EXISTS account_profiles (
     id INTEGER PRIMARY KEY, account TEXT NOT NULL UNIQUE, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rank_steps (
+    id INTEGER PRIMARY KEY, account TEXT NOT NULL, queue INTEGER NOT NULL,
+    observed INTEGER NOT NULL, grade INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS steps_by_queue ON rank_steps(account,queue,id);

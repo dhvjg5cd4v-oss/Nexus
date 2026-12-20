@@ -1,0 +1,181 @@
+.cal {
+  container-type: inline-size;
+}
+.calHead,
+.calFocus,
+.calStep,
+.calStep b,
+.calSessions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cal h3 {
+  margin: 22px 0 12px;
+}
+.calHead h3 {
+  margin: 0 auto 0 0;
+}
+.calHead svg {
+  color: var(--mint);
+}
+.calHead button {
+  height: 32px;
+  padding: 6px 10px;
+}
+.calSummary,
+.calSessions,
+.calGrid {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.calSummary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.calSummary > div,
+.calSessions > div,
+.calFocus {
+  padding: 12px 16px;
+  background: #0d1827;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.calSummary strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.calGrid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  gap: 6px;
+}
+.calGrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  min-height: 76px;
+  font-size: 13px;
+  background: #0f1928;
+  border-color: #26354b;
+  white-space: nowrap;
+}
+.calGrid button.calPlus {
+  background: #11372f;
+  border-color: #21594b;
+}
+.calGrid button.calMinus {
+  background: #3b212e;
+  border-color: #603143;
+}
+.cal .calPlus {
+  color: #75edbf;
+}
+.cal .calMinus {
+  color: #ff9bb0;
+}
+.calGrid button[aria-pressed="true"] {
+  outline: 2px solid #99e9ff;
+  outline-offset: -2px;
+}
+.calGrid button:hover:not(:disabled) {
+  border-color: #99e9ff;
+}
+.calGrid span {
+  font-size: 12px;
+  color: #e5ecfa;
+}
+.calGrid button[aria-current="date"] span:after {
+  content: "";
+  display: inline-block;
+  background: var(--mint);
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  margin: 0 0 1px 6px;
+}
+.calGrid button small {
+  margin: 0;
+  color: #cad3e4;
+  font-size: 11px;
+}
+.calFocus {
+  gap: 16px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.calFocus span:last-child {
+  margin-left: auto;
+}
+.calSessions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 18px 0 8px;
+}
+.calSessions button {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  padding: 5px 0;
+  justify-content: space-between;
+}
+.calSessions button:hover {
+  text-decoration: underline;
+}
+.calStep {
+  font-size: 13px;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.calStep span:first-child {
+  color: var(--dim);
+}
+.calStep span:last-child {
+  margin-left: auto;
+}
+.cal + section summary {
+  cursor: pointer;
+}
+@container (max-width:720px) {
+  .calGrid {
+    gap: 4px;
+  }
+  .calGrid button {
+    padding: 6px 2px;
+    font-size: 11px;
+    align-items: center;
+    min-height: 65px;
+  }
+  .calGrid button small {
+    font-size: 10px;
+  }
+  .calSummary > div,
+  .calSessions > div {
+    padding: 8px;
+  }
+  .calSummary strong {
+    font-size: 17px;
+  }
+  .calSummary small {
+    font-size: 11px;
+  }
+}
+@container (max-width:500px) {
+  .calGrid button small {
+    display: none;
+  }
+  .calGrid button {
+    font-size: 10px;
+    white-space: normal;
+  }
+  .calSessions {
+    grid-template-columns: 1fr;
+  }
+  .calHead h3 {
+    font-size: 14px;
+  }
+}

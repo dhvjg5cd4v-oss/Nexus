@@ -18,6 +18,7 @@ pub struct Queue {
     #[serde(skip)]
     pub results: Vec<Finished>,
     pub days: Vec<Day>,
+    pub steps: Vec<RankStep>,
     pub partial_lp: bool,
     pub records: crate::report::Records,
     pub points: Option<i64>,
@@ -181,13 +182,31 @@ pub(crate) fn points(tier: &str, division: &str, lp: i64) -> Option<i64> {
         .position(|x| *x == division)?;
     Some((tier * 400 + div * 100) as i64 + lp)
 }
+// IV through I for each tier, then the three undivided ranks.
+pub(crate) fn grade(tier: &str, division: &str) -> Option<i64> {
+    match tier {
+        "MASTER" => Some(28),
+        "GRANDMASTER" => Some(29),
+        "CHALLENGER" => Some(30),
+        _ => points(tier, division, 0).map(|p| p / 100),
+    }
+}
 pub struct Finished {
     pub id: i64,
     pub ended: i64,
+    pub duration: Option<u64>,
     pub win: bool,
 }
 #[derive(Serialize)]
+pub struct RankStep {
+    pub stamp: String,
+    pub before: i64,
+    pub after: i64,
+}
+#[derive(Serialize)]
 pub struct Day {
+    pub seconds: Option<u64>,
+    pub timed: u64,
     pub date: String,
     pub wins: u64,
     pub losses: u64,
@@ -252,6 +271,7 @@ pub fn build(me: &Value, rank: &Value, history: Option<&[Value]>) -> Option<Prog
                     results.push(Finished {
                         id,
                         ended,
+                        duration: row.seconds,
                         win: row.win,
                     });
                 }
@@ -276,6 +296,7 @@ pub fn build(me: &Value, rank: &Value, history: Option<&[Value]>) -> Option<Prog
             lp,
             results,
             days: vec![],
+            steps: vec![],
             partial_lp: false,
             delta: None,
             wins: None,
