@@ -1,3 +1,4 @@
+import { Grade } from "./Performance";
 import { Trophy, ChartNoAxesCombined } from "lucide-react";
 const labels = {
   kda: "KDA",
@@ -17,7 +18,9 @@ export type Game = {
   kda: number[] | null;
   date: number | null;
   seconds: number | null;
-  comparison: Record<Metric, Stat>;
+  comparison: Record<Metric, Stat> &
+    Partial<Record<"damage_min" | "gold_min" | "vision_min", Stat>>;
+  analysis?: { farm: (number | null)[]; enemies: number[] };
 };
 export type Records = Partial<
   Record<Field, { value: number; champion: number | null; date: number | null }>
@@ -75,6 +78,18 @@ export function example(
       count: 9 - i,
     };
   });
+  for (const [j, key] of (
+    ["damage_min", "gold_min", "vision_min"] as const
+  ).entries()) {
+    const rates = previous.map((row, k) => row[j + 3] / (32 + i + k));
+    comparison[key] = {
+      value: values[j + 3] / (31 + i),
+      average: rates.length
+        ? rates.reduce((a, b) => a + b, 0) / rates.length
+        : null,
+      count: rates.length,
+    };
+  }
   return { date: demoStart - i * 5400000, seconds, comparison };
 }
 export function exampleRecords(flex: boolean): Records {
@@ -149,6 +164,7 @@ export function MatchReport({
           <small>Abates / Mortes / Assist.</small>
         </div>
       </div>
+      <Grade game={g} />
       <small>
         Comparação com até 10 partidas anteriores da mesma fila. A média usa
         apenas os jogos com dados para cada indicador.

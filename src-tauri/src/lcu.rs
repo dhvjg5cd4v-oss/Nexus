@@ -29,7 +29,22 @@ pub struct State {
     pub progress: crate::progress::Progress,
 }
 impl State {
-    pub fn replace_progress(&mut self, value: crate::progress::Progress) {
+    pub fn replace_progress(&mut self, mut value: crate::progress::Progress) {
+        // The rank refresh must not briefly remove already loaded timelines.
+        if !value.account.is_empty() && self.progress.account == value.account {
+            for (new, old) in value.queues.iter_mut().zip(&self.progress.queues) {
+                for g in &mut new.games {
+                    if g.source.game != 0 {
+                        if let Some(prev) = old.games.iter().find(|row| row.source == g.source) {
+                            g.analysis.farm = prev.analysis.farm;
+                            if g.analysis.enemies.is_empty() {
+                                g.analysis.enemies = prev.analysis.enemies.clone()
+                            }
+                        }
+                    }
+                }
+            }
+        }
         self.progress = value;
         self.revision = self.revision.wrapping_add(1);
     }

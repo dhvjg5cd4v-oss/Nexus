@@ -1,4 +1,4 @@
-# Nexus 1.2.0
+# Nexus 1.3.0
 
 Companion independente para League of Legends no Windows 11 x64. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -40,6 +40,14 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 3. Escolha dois feitiços diferentes para D e F. Na Jungle, inclua Golpear. Feitiços ausentes do inventário ou pares incompletos bloqueiam o envio. A configuração de feitiços é compartilhada entre contas. Confira os perfis antes de ativar.
 4. No **Dashboard**, ligue Auto Runas e Auto Spells de forma independente. Ambos começam desligados. O Nexus aguarda a confirmação do campeão na seleção, inclusive manual, e verifica o turno concluído. Faz uma tentativa por recurso, campeão e partida. Mudanças posteriores no LoL não são reaplicadas continuamente. Consulte os eventos e confira o resultado no cliente antes do carregamento.
 5. Os atrasos de Auto Pick e Auto Ban vão de 0 a 10.000 ms desde a primeira observação do turno ativo. O pré-pick permanece imediato. A medição é aproximada. Um atraso alto pode ultrapassar o tempo restante.
+
+## Nexus 1.3.0 • Análise de desempenho
+
+Progresso → Desempenho mostra até 10 jogos recentes por fila. Cada nota abre o relatório Pós-partida. As faixas de quatro horas e os dias da semana usam a hora local de início. A lista de adversários conta as derrotas por campeão em todas as rotas, apenas com times adversários completos. A presença de um campeão não demonstra a causa da derrota.
+
+A nota local de 0 a 10 usa KDA, CS, dano a campeões, ouro e visão. Exceto pelo KDA, os indicadores são por minuto. Para cada indicador, a referência é a média de pelo menos 3 valores nas 10 partidas anteriores da mesma fila, podendo misturar rotas. A diferença relativa é (valor − média) / máximo(valor, média), ou zero se ambos forem zero. Com pelo menos 3 indicadores válidos, a nota é 5 + 5 × média das diferenças relativas. Destaques exigem diferença relativa absoluta de pelo menos 0,10. A nota não é oficial da Riot.
+
+As leituras locais GET /lol-match-history/v1/games/{gameId} e /lol-match-history/v1/game-timelines/{gameId} complementam os resumos em segundo plano fora da seleção e da partida. O cache em memória é separado por conta. O farm soma tropas e monstros do participante identificado em registros de 10, 20 e 30 minutos com tolerância de 5 segundos. Dados ausentes ficam de fora da média.
 
 ## Nexus 1.2.0 • Assistente de seleção
 
@@ -161,6 +169,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 1.3.0 passaram 57 testes Rust e 7 testes com `node --experimental-strip-types --test tests/*.mjs`. Build da interface concluído. Simulação em Chromium entre 760 e 1500 px cobriu a troca de fila, horários, dias, seleção de relatório e dados insuficientes. Linhas do tempo e adversários validados com dados sintéticos. Ainda falta validar a instalação e o retorno da LCU real no Windows.
+
 Na 1.2.0 passaram 54 testes Rust e três testes de composição com `node --experimental-strip-types --test tests/advisor.mjs`. O build passou e a simulação em Chromium cobriu larguras de 760 a 1500 px, indisponibilidade dos retratos, edição da lista, saída da seleção e filtro diário. Dados de seleção sintéticos. Validação com a LCU real e instalação no Windows seguem pendentes.
 
 Na 1.1.1, 52 testes passaram. Os novos testes cobrem resumos compactos, números em texto, identidades parciais ou conflitantes, confirmação das derrotas, negativa de acesso e recuperação de partidas com um servidor local de teste. No Chromium, o erro do nome vertical foi reproduzido com retratos bloqueados. Após a correção, itens de 23 pixels e a coluna do jogador foram verificados de 760 a 1800 pixels. A consulta ao perfil real relatado ainda precisa ser validada no LoL.
@@ -201,8 +211,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 1.2.0 release/Nexus_1.2.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 1.3.0 release/Nexus_1.3.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.2.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.3.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

@@ -1,0 +1,188 @@
+.tools.reportTabs {
+  flex-wrap: wrap;
+}
+.performance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.performance section {
+  margin: 0;
+  min-width: 0;
+}
+.performance h3 {
+  margin: 0 0 10px;
+}
+.performance h3 svg,
+.perfScore strong,
+.csStages strong,
+.pGood {
+  color: var(--mint);
+}
+.pBad {
+  color: #ff9cae;
+}
+.perfWide {
+  grid-column: 1/-1;
+}
+.gradeStrip {
+  display: grid;
+  grid-auto-columns: minmax(62px, 1fr);
+  grid-auto-flow: column;
+  overflow: auto;
+  gap: 6px;
+  margin: 18px 0 10px;
+}
+.gradeStrip button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: #0c1624;
+  gap: 6px;
+  padding: 10px 4px;
+  justify-items: center;
+  font-size: 12px;
+}
+.gradeStrip button:hover {
+  border-color: var(--mint);
+}
+.gradeStrip span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gradeTrack {
+  height: 70px;
+  width: 14px;
+  background: #1c2b41;
+  display: flex;
+  align-items: end;
+  border-radius: 4px;
+}
+.gradeTrack div {
+  background: linear-gradient(#6eebca, #3084a2);
+  width: 100%;
+  border-radius: 4px;
+}
+.csStages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 24px 0 18px;
+}
+.csStages div {
+  padding: 18px 2px;
+  text-align: center;
+  background: #0d1827;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.csStages strong {
+  display: block;
+  font-size: clamp(17px, 2vw, 26px);
+  margin-top: 12px;
+}
+.perfToggle {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0;
+}
+.perfToggle button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.perfToggle [aria-pressed="true"] {
+  background: #183738;
+  color: var(--mint);
+}
+.timeSlot {
+  display: grid;
+  grid-template-columns: 49px 1fr 40px 60px;
+  gap: 6px;
+  font-size: 12px;
+  align-items: center;
+  margin: 10px 0;
+}
+.timeSlot > div,
+.timeSlot > div div {
+  height: 6px;
+  background: #27364b;
+  border-radius: 6px;
+}
+.timeSlot > div div {
+  background: var(--mint);
+}
+.timeSlot b,
+.timeSlot span:last-child {
+  text-align: right;
+}
+.timeSlot span:last-child {
+  color: var(--dim);
+}
+.rivalList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(224px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.rivalList > div,
+.factor,
+.perfScore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rivalList > div {
+  padding: 10px;
+  background: #0d1827;
+  min-height: 50px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.rivalList img {
+  width: 32px;
+  border-radius: 8px;
+}
+.rivalList span {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.gradeBox {
+  margin: 16px 0;
+  background: linear-gradient(105deg, #12313b, #101b2b);
+  padding: 16px 20px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.perfScore {
+  gap: 26px;
+  flex-wrap: wrap;
+}
+.perfScore strong {
+  font-size: 30px;
+}
+.perfHint {
+  margin: 5px 0;
+}
+.perfHint b {
+  display: inline-block;
+  min-width: 101px;
+}
+.gradeBox details {
+  margin-top: 10px;
+}
+.gradeBox summary {
+  color: var(--mint);
+  cursor: pointer;
+}
+.factor {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+@media (max-width: 1000px) {
+  .performance {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

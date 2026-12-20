@@ -1,3 +1,4 @@
+import { Performance } from "./Performance";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState, useEffect } from "react";
 import { Activity, Flame, PanelsTopLeft, Trophy } from "lucide-react";
@@ -103,6 +104,10 @@ export function sample(playing: boolean): Stats {
     ongoing: false,
     games: [103, 99, 103, 50, 99, 103, 103, 50, 99, 103].map((champion, i) => ({
       ...example(i),
+      analysis: {
+        farm: [76 - i, 148 - 3 * i, 210 - 6 * i],
+        enemies: [i % 2 ? 86 : 54, 64, i % 3 ? 7 : 134, 222, i % 2 ? 111 : 89],
+      },
       champion,
       win: flex ? i % 2 === 1 : ![4, 7, 9].includes(i),
       kda: [10 - i, 3, 7 + i],
@@ -266,21 +271,25 @@ export function Progress({
       </div>
       {!compact && (
         <div className="tools reportTabs">
-          {["Visão geral", "Pós-partida", "Recordes", "Por dia"].map(
-            (label, i) => (
-              <button
-                key={i}
-                className={tab === i ? "active" : ""}
-                aria-pressed={tab === i}
-                onClick={() => {
-                  show(i);
-                  if (i === 1) setSelection(null);
-                }}
-              >
-                {label}
-              </button>
-            ),
-          )}
+          {[
+            "Visão geral",
+            "Pós-partida",
+            "Recordes",
+            "Por dia",
+            "Desempenho",
+          ].map((label, i) => (
+            <button
+              key={i}
+              className={tab === i ? "active" : ""}
+              aria-pressed={tab === i}
+              onClick={() => {
+                show(i);
+                if (i === 1) setSelection(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
       {error && <p>Não foi possível abrir a janela.</p>}
@@ -291,6 +300,18 @@ export function Progress({
             ? "Aguardando perfil do jogador…"
             : "Abra o League of Legends e entre na sua conta."}
         </section>
+      ) : tab === 4 ? (
+        <Performance
+          games={q.games}
+          champ={champ}
+          cdn={cdn}
+          partial={!q.history_ok}
+          open={(i) => {
+            select(i);
+            show(1);
+            window.scrollTo(0, 0);
+          }}
+        />
       ) : tab === 1 ? (
         <MatchReport
           games={q.games}

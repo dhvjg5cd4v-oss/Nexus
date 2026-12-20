@@ -93,6 +93,25 @@ pub fn compare(games: &mut [Game]) {
                 },
             );
         }
+        for (key, index) in [("damage_min", 3), ("gold_min", 4), ("vision_min", 5)] {
+            let rate = |g: &Game| {
+                g.metrics()[index]
+                    .zip(g.seconds.filter(|t| *t > 0))
+                    .map(|(v, t)| v * 60. / t as f64)
+            };
+            let (sum, count) = prior
+                .iter()
+                .filter_map(rate)
+                .fold((0., 0), |(s, n), v| (s + v, n + 1));
+            rows.insert(
+                key,
+                Comparison {
+                    value: rate(&games[i]),
+                    average: (count > 0).then(|| sum / count as f64),
+                    count,
+                },
+            );
+        }
         games[i].comparison = rows;
     }
 }

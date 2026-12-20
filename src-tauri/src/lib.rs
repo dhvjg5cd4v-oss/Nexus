@@ -4,6 +4,7 @@ pub mod lcu;
 pub mod loadout;
 pub mod notifications;
 pub mod overlay;
+pub mod performance;
 pub mod progress;
 pub mod report;
 pub mod storage;

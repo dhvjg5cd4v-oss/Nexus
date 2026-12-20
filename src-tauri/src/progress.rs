@@ -71,6 +71,9 @@ fn pool(games: &[Game]) -> Vec<Champion> {
 }
 #[derive(Serialize)]
 pub struct Game {
+    #[serde(skip)]
+    pub(crate) source: crate::performance::Source,
+    pub analysis: crate::performance::Details,
     pub date: Option<u64>,
     pub seconds: Option<u64>,
     pub farm: Option<u64>,
@@ -147,6 +150,8 @@ fn game(g: &Value, me: &Value) -> Option<Game> {
     };
     let stats = &p["stats"];
     Some(Game {
+        source: crate::performance::Source::new(g, p),
+        analysis: crate::performance::Details::new(g, p),
         date: g["gameCreation"].as_u64().filter(|n| *n > 0),
         seconds: g["gameDuration"].as_u64().filter(|n| *n > 0),
         farm: stats["totalMinionsKilled"]

@@ -108,7 +108,11 @@ async fn scores(client: &reqwest::Client) -> Option<progress::Live> {
     progress::live(&data)
 }
 pub(super) async fn poll(client: &Client, shared: &Shared) {
-    tokio::join!(poll_scores(shared), poll_rank(client, shared));
+    tokio::join!(
+        poll_scores(shared),
+        poll_rank(client, shared),
+        poll_details(client, shared)
+    );
 }
 async fn poll_scores(shared: &Shared) {
     let game = game_client();
@@ -242,5 +246,98 @@ async fn poll_rank(client: &Client, shared: &Shared) {
         }
         previous = phase;
         tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
+// Keep only the sanitized breakdown of the current account's recent games.
+async fn poll_details(client: &Client, shared: &Shared) {
+    use crate::performance::{Details, Source};
+    use std::collections::HashMap;
+    let mut owner = String::new();
+    let mut cache: HashMap<Source, (Instant, Details)> = HashMap::new();
+    loop {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let pending = {
+            let mut state = shared.lock().unwrap();
+            if owner != state.progress.account {
+                owner = state.progress.account.clone();
+                cache.clear()
+            }
+            if owner.is_empty() {
+                continue;
+            }
+            let idle = matches!(
+                state.status.phase.as_str(),
+                "Lobby" | "None" | "EndOfGame" | "Matchmaking"
+            );
+            let mut dirty = false;
+            let mut work = None;
+            let mut keep = vec![];
+            for game in state
+                .progress
+                .queues
+                .iter_mut()
+                .flat_map(|q| q.games.iter_mut())
+            {
+                let key = game.source;
+                if key.game == 0 {
+                    continue;
+                }
+                keep.push(key);
+                if let Some((at, details)) = cache.get_mut(&key) {
+                    if details.enemies.is_empty() && !game.analysis.enemies.is_empty() {
+                        details.enemies = game.analysis.enemies.clone()
+                    }
+                    if &game.analysis != details {
+                        game.analysis = details.clone();
+                        dirty = true
+                    }
+                    if at.elapsed() < Duration::from_secs(600)
+                        || (details.enemies.len() == 5 && details.farm[0].is_some())
+                    {
+                        continue;
+                    }
+                }
+                if idle && work.is_none() {
+                    work = Some((key, game.analysis.clone()))
+                }
+            }
+            cache.retain(|key, _| keep.contains(key));
+            if dirty {
+                state.revision = state.revision.wrapping_add(1)
+            }
+            work
+        };
+        let Some((source, mut result)) = pending else {
+            continue;
+        };
+        let mut player = source.player;
+        if result.enemies.is_empty() || player.is_none() {
+            if let Some(g) = client
+                .get(&format!("/lol-match-history/v1/games/{}", source.game))
+                .await
+            {
+                if let Some((id, details)) = source.resolve(&g, &owner) {
+                    player = Some(id);
+                    if !details.enemies.is_empty() {
+                        result.enemies = details.enemies
+                    }
+                } else {
+                    player = None
+                }
+            }
+        }
+        if let Some(id) = player {
+            if let Some(t) = client
+                .get(&format!(
+                    "/lol-match-history/v1/game-timelines/{}",
+                    source.game
+                ))
+                .await
+            {
+                result.timeline(&t, id)
+            }
+        }
+        cache.insert(source, (Instant::now(), result));
     }
 }
