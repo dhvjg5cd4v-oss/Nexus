@@ -1,0 +1,307 @@
+.finder form,
+.finder form span,
+.suggest,
+.foundName,
+.foundRank small,
+.lookupGame > button,
+.member,
+.ownBuild,
+.itemStrip,
+.searchTrends > div > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.finder form span,
+.suggest,
+.member,
+.searchTrends,
+.lookupGame time,
+.ownBuild {
+  font-size: 13px;
+  color: #b3c3da;
+}
+.finder form span svg,
+.suggest svg,
+.foundRank svg,
+.searchWelcome svg {
+  color: var(--mint);
+}
+.finder input {
+  background: #0d1725;
+  min-width: 120px;
+}
+.finder .find {
+  background: var(--mint);
+  color: #062421;
+  font-weight: 650;
+}
+.suggest {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 7px;
+}
+.suggest button,
+.backPlayer {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.backPlayer {
+  margin-bottom: 14px;
+}
+.lookup [role="alert"] {
+  color: #ffc894;
+}
+.searchWelcome {
+  background:
+    linear-gradient(90deg, #101c2b 7%, #101c2bdb 41%, transparent 86%),
+    url(./horizon.svg) right center/cover;
+  min-height: 236px;
+  display: grid;
+  align-content: center;
+  padding: 28px;
+}
+.searchWelcome h3 {
+  margin: 14px 0 0;
+  font-size: 22px;
+}
+.searchWelcome p {
+  max-width: 55%;
+  color: #c8d4e2;
+  line-height: 1.6;
+}
+.searchProfile {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(110deg, #15363f, #142032 65%);
+}
+.foundName img {
+  width: 52px;
+  border-radius: 50%;
+  border: 2px solid var(--mint);
+}
+.foundName b {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.foundName button {
+  padding: 8px;
+}
+.foundName button[aria-pressed="true"] {
+  color: #ffd388;
+}
+.foundRank {
+  border-left: 1px solid #3c4a59;
+  padding-left: 15px;
+}
+.foundRank small {
+  gap: 6px;
+}
+.lookup h3 select {
+  margin-left: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.searchMetrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+.searchMetrics > div {
+  padding: 10px;
+  background: #0d1623;
+  border-radius: 9px;
+}
+.searchMetrics b {
+  font-size: 16px;
+}
+.searchMetrics > div:nth-child(2) b {
+  color: var(--mint);
+}
+.searchTrends {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 6%;
+  margin-top: 16px;
+}
+.searchTrends > div > small {
+  font-weight: 600;
+  color: #dce6ff;
+  margin-bottom: 9px;
+}
+.searchTrends > div > div {
+  height: 36px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.searchTrends b {
+  color: #edf2fc;
+}
+.searchTrends b + span {
+  margin-left: auto;
+}
+.searchTrends meter {
+  width: 65%;
+  margin-left: auto;
+  accent-color: var(--mint);
+}
+.searchTrends meter::-webkit-meter-optimum-value {
+  background: var(--mint);
+}
+.searchTrends meter::-webkit-meter-bar {
+  background: #223449;
+  border: 0;
+}
+.champIcon {
+  border-radius: 7px;
+  width: 30px;
+  flex: none;
+}
+span.champIcon {
+  font-size: 11px;
+}
+.lookupGame > button {
+  width: 100%;
+  text-align: left;
+  padding: 10px 4px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+.lookupGame > button:hover,
+.lookupGame > button[aria-expanded="true"] {
+  background: #18323d;
+}
+.lookupGame > button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.lookupGame > button > div {
+  width: 28%;
+}
+.lookupGame > button .champIcon {
+  width: 39px;
+}
+.lookupGame time {
+  margin-left: auto;
+}
+.lookupGame .won,
+.lookupGame .lost {
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.board {
+  background: #0e1725;
+  padding: 14px;
+  border-radius: 0 0 12px 12px;
+}
+.team {
+  margin-top: 17px;
+}
+.team > b {
+  color: #94caff;
+}
+.team + .team > b {
+  color: #ffabb6;
+}
+.member {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 30px minmax(100px, 1fr) 58px auto 88px 54px 60px;
+  font-size: 12px;
+}
+.member button {
+  padding: 4px;
+  color: var(--mint);
+  overflow-wrap: anywhere;
+  background: none;
+  border: none;
+  text-align: left;
+}
+.member button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.member button:disabled {
+  opacity: 1;
+  color: inherit;
+}
+.itemStrip {
+  gap: 3px;
+}
+.itemStrip > * {
+  width: 23px;
+  height: 23px;
+  background: #1d2a3d;
+  border-radius: 4px;
+  font-size: 9px;
+  overflow: hidden;
+}
+@media (max-width: 1040px) {
+  .searchMetrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .member {
+    grid-template-columns: 30px minmax(70px, 1fr) 50px 80px 44px 54px;
+    gap: 6px;
+  }
+  .member .itemStrip {
+    grid-column: 2/-1;
+    grid-row: 2;
+  }
+  .foundName {
+    grid-column: 1/-1;
+  }
+  .searchProfile {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lookupGame > button {
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .lookupGame > button > div {
+    width: 24%;
+  }
+  .lookupGame time {
+    font-size: 11px;
+  }
+}
+@media (max-width: 900px) {
+  .searchTrends {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .lookupGame time {
+    width: 100%;
+    order: 1;
+    padding-left: 47px;
+  }
+  .lookupGame > button > div {
+    width: 34%;
+  }
+  .lookupGame svg {
+    margin-left: auto;
+  }
+  .finder form {
+    flex-wrap: wrap;
+  }
+  .finder form span {
+    width: 100%;
+  }
+}
+.itemStrip span {
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.itemStrip img {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+}
+.member button small {
+  font-size: 11px;
+  margin: 2px 0 0;
+}

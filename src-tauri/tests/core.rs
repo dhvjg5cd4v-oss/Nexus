@@ -42,6 +42,7 @@ fn monitor_can_run_on_tokio_workers() {
     use std::sync::{Arc, Mutex};
     fn assert_send<T: Send + 'static>(_: T) {}
     assert_send(monitor(Arc::new(Mutex::new(State {
+        search: None,
         revision: 0,
         notices: tokio::sync::mpsc::channel(8).0,
         paused: false,

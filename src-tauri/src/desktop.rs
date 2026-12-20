@@ -13,6 +13,17 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 #[tauri::command]
+async fn player_search(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Shared>,
+    query: nexus::lcu::search::Query,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("Pesquisa indisponível nesta janela.".into());
+    }
+    nexus::lcu::search::request(state.inner(), query).await
+}
+#[tauri::command]
 fn snapshot(
     handle: tauri::AppHandle,
     state: tauri::State<Shared>,
@@ -120,6 +131,7 @@ pub fn start() {
                 }
             });
             let shared = Arc::new(Mutex::new(State {
+                search: None,
                 revision: 0,
                 notices,
                 paused: false,
@@ -176,6 +188,7 @@ pub fn start() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            player_search,
             test_notification,
             snapshot,
             save,

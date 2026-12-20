@@ -7,6 +7,7 @@ use serde_json::json;
 
 fn state() -> State {
     State {
+        search: None,
         revision: 0,
         paused: false,
         notices: tokio::sync::mpsc::channel(8).0,

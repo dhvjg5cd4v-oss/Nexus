@@ -17,7 +17,9 @@ use tokio_tungstenite::{
 };
 const CA: &[u8] = include_bytes!("../riot.pem");
 const SESSION: &str = "/lol-champ-select/v1/session";
+pub mod search;
 pub struct State {
+    pub search: Option<tokio::sync::mpsc::Sender<search::Request>>,
     pub revision: u64,
     pub notices: tokio::sync::mpsc::Sender<&'static str>,
     pub paused: bool,
@@ -248,6 +250,7 @@ pub async fn monitor(shared: Shared) {
         };
         {
             let mut state = shared.lock().unwrap();
+            state.search = None;
             if !state.progress.account.is_empty() || state.progress.live.is_some() {
                 state.replace_progress(Default::default());
             }
@@ -480,6 +483,7 @@ async fn run(
         }
     };
     tokio::select! {
+        _=search::serve(&client,shared)=>Ok(()),
         _=stats::poll(&client,shared)=>Ok(()),
         result=monitor=>result,
     }

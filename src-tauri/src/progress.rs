@@ -92,7 +92,7 @@ pub struct Live {
     pub vision: Option<u64>,
     pub kda: Option<[u64; 3]>,
 }
-fn kda(v: &Value) -> Option<[u64; 3]> {
+pub(crate) fn kda(v: &Value) -> Option<[u64; 3]> {
     Some([
         v["kills"].as_u64()?,
         v["deaths"].as_u64()?,
@@ -190,6 +190,17 @@ pub struct Day {
     pub partial_lp: bool,
 }
 
+pub(crate) fn ranked<'a>(rank: &'a Value, key: &str) -> &'a Value {
+    rank["queueMap"]
+        .get(key)
+        .or_else(|| {
+            rank["queues"]
+                .as_array()?
+                .iter()
+                .find(|q| q["queueType"] == key)
+        })
+        .unwrap_or(&Value::Null)
+}
 pub fn build(me: &Value, rank: &Value, history: Option<&[Value]>) -> Option<Progress> {
     let account = me["puuid"].as_str().filter(|s| !s.is_empty())?;
     let mut name = me["gameName"]
@@ -208,15 +219,7 @@ pub fn build(me: &Value, rank: &Value, history: Option<&[Value]>) -> Option<Prog
         ..Default::default()
     };
     for (qid, key) in QUEUES {
-        let r = rank["queueMap"]
-            .get(key)
-            .or_else(|| {
-                rank["queues"]
-                    .as_array()?
-                    .iter()
-                    .find(|q| q["queueType"] == key)
-            })
-            .unwrap_or(&Value::Null);
+        let r = ranked(rank, key);
         let tier = r["tier"].as_str().unwrap_or("");
         let div = r["division"]
             .as_str()

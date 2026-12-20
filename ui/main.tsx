@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import {
+  Search,
   Bell,
   UserRound,
   Monitor,
@@ -38,6 +39,7 @@ import {
   defaultOverlay,
   type Options,
 } from "./Overlay";
+import { PlayerSearch } from "./PlayerSearch";
 import { Today } from "./Today";
 import "./shell.css";
 import crest from "./crest.svg";
@@ -47,10 +49,11 @@ const desktop = isTauri(),
     "Dashboard",
     "Script",
     "Progresso",
+    "Pesquisa",
     "Personalização",
     "Configurações",
   ],
-  icons = [LayoutGrid, Route, TrendingUp, Palette, Settings];
+  icons = [LayoutGrid, Route, TrendingUp, Search, Palette, Settings];
 const roles = {
   top: "Top",
   jungle: "Jungle",
@@ -566,7 +569,7 @@ function App() {
       <main>
         <header>
           <h1>{pages[page]}</h1>
-          {page !== 2 && page !== 3 && (
+          {page !== 2 && page !== 4 && (
             <button
               className="overlayLink"
               title="Ctrl + Shift + F10"
@@ -605,7 +608,7 @@ function App() {
             {error}
           </p>
         )}
-        {catalogError && (page === 1 || page === 2) && (
+        {catalogError && (page === 1 || page === 2 || page === 3) && (
           <div className="notice line">
             Catálogo de campeões indisponível.
             <button onClick={() => retry((n) => n + 1)}>
@@ -994,6 +997,17 @@ function App() {
           )}
           {page === 2 && panel}
           {page === 3 && (
+            <PlayerSearch
+              key={[sim, c.profile_id, s.online, c.overlay.streamer].join("-")}
+              sim={sim}
+              online={s.online}
+              profile={c.profile_id}
+              streamer={c.overlay.streamer}
+              champ={champ}
+              version={version}
+            />
+          )}
+          {page === 4 && (
             <Customization
               options={c.overlay}
               update={(overlay) => change({ overlay })}
@@ -1004,7 +1018,7 @@ function App() {
               fail={fail}
             />
           )}
-          {page === 4 && (
+          {page === 5 && (
             <div className="settingsGrid">
               <Updates
                 blocked={
