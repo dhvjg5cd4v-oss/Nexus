@@ -1,3 +1,4 @@
+pub mod advisor;
 pub mod automation;
 pub mod lcu;
 pub mod loadout;
@@ -40,6 +41,7 @@ pub struct Status {
     pub phase: String,
     pub version: String,
     pub champion: u32,
+    pub draft: Option<advisor::Draft>,
     pub role: String,
     #[serde(skip)]
     pub game: Option<u64>,

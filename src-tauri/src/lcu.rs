@@ -310,6 +310,7 @@ async fn run(
         }
         Err(e) => return Err(e),
     };
+    let cache: Mutex<Option<Availability>> = Mutex::new(None);
     let monitor = async {
         let mut version = String::new();
         let mut last_pick = None;
@@ -399,6 +400,18 @@ async fn run(
                     is_ban = kind == Some(Kind::Ban);
                     command = Some(cmd);
                 }
+                if let (Some(d), Some(picks), Some((game, profile, at, ids))) = (
+                    &mut s.draft,
+                    c.roles.get(&s.role),
+                    cache.lock().unwrap().as_ref(),
+                ) {
+                    if Some(*game) == s.game
+                        && *profile == c.profile_id
+                        && at.elapsed() < Duration::from_secs(4)
+                    {
+                        d.filter(picks, ids)
+                    }
+                }
                 if s.game.is_some() {
                     last_pick = Some((s.champion, s.role.clone()));
                 }
@@ -484,8 +497,48 @@ async fn run(
     };
     tokio::select! {
         _=search::serve(&client,shared)=>Ok(()),
+        _=availability(&client,shared,&cache)=>Ok(()),
         _=stats::poll(&client,shared)=>Ok(()),
         result=monitor=>result,
+    }
+}
+
+type Availability = (u64, i64, Instant, Vec<u32>);
+
+// Recommendations never delay the monitor or supply IDs to automation.
+async fn availability(client: &Client, shared: &Shared, cache: &Mutex<Option<Availability>>) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let request = {
+            let state = shared.lock().unwrap();
+            let s = &state.status;
+            s.game
+                .filter(|&game| {
+                    game != 0
+                        && s.phase == "ChampSelect"
+                        && s.draft.as_ref().is_some_and(|d| !d.locked)
+                        && state
+                            .config
+                            .roles
+                            .get(&s.role)
+                            .is_some_and(|p| !p.is_empty())
+                })
+                .map(|game| (game, state.config.profile_id))
+        };
+        let Some((game, profile)) = request else {
+            *cache.lock().unwrap() = None;
+            continue;
+        };
+        if cache.lock().unwrap().as_ref().is_some_and(|(g, p, t, _)| {
+            (*g, *p) == (game, profile) && t.elapsed() < Duration::from_secs(2)
+        }) {
+            continue;
+        }
+        let ids = client
+            .get("/lol-champ-select/v1/pickable-champion-ids")
+            .await
+            .and_then(|v| serde_json::from_value(v).ok());
+        *cache.lock().unwrap() = ids.map(|v| (game, profile, Instant::now(), v));
     }
 }
 
@@ -498,6 +551,7 @@ async fn draft(
 ) -> Option<(Option<Kind>, (String, Value))> {
     let session = client.get(SESSION).await?;
     let me = local(&session)?;
+    s.draft = crate::advisor::Draft::read(&session);
     s.game = session["gameId"].as_u64();
     s.pick_turn = session["actions"]
         .as_array()?

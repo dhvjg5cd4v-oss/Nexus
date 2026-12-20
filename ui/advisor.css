@@ -1,0 +1,139 @@
+.advisor {
+  grid-column: 1/-1;
+  container-type: inline-size;
+}
+.advisor h3 {
+  margin: 0 0 14px;
+}
+.advisor h3 svg,
+.friendly strong,
+.lineup .self,
+.draftBest b {
+  color: var(--mint);
+}
+.teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.teams > div {
+  padding: 12px;
+  background: #0d1827;
+  border: 1px solid #23434a;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.teams .opposing {
+  background: #171926;
+  border-color: #423041;
+}
+.opposing strong {
+  color: #ff9caa;
+}
+.mix {
+  float: right;
+  color: #bbcadc;
+  font-size: 12px;
+}
+.lineup {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 14px 0 10px;
+  gap: 3px;
+  text-align: center;
+  font-size: 12px;
+}
+.lineup > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lineup > div > div,
+.draftPick img {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.lineup > div > div {
+  margin: 0 auto 5px;
+  background: #233044;
+  line-height: 36px;
+  color: #97a5bb;
+  font-size: 17px;
+  overflow: hidden;
+}
+.lineup .self > div {
+  outline: 1px solid var(--mint);
+  outline-offset: 1px;
+  margin-top: 2px;
+}
+.lineup img {
+  width: 100%;
+}
+.readout {
+  color: #bdcce1;
+  font-size: 12px;
+}
+.readout b {
+  color: #fbc57b;
+}
+.suggestTitle,
+.draftPick,
+.draftPick > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.suggestTitle {
+  justify-content: space-between;
+  margin: 12px 0 8px;
+}
+.suggestTitle button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.draftPick {
+  display: grid;
+  grid-template-columns: minmax(145px, 1fr) 2fr minmax(150px, 1fr);
+  padding: 7px 10px;
+  font-size: 13px;
+  border-top: 1px solid var(--border);
+}
+.draftPick.draftBest {
+  background: #153337;
+  border-radius: 9px;
+  border-color: transparent;
+}
+.draftPick span {
+  color: #baccdf;
+}
+.draftPick > div:last-child {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+.advisor small {
+  margin: 10px 0 0;
+}
+@container (max-width:680px) {
+  .teams {
+    grid-template-columns: 1fr;
+  }
+  .draftPick {
+    grid-template-columns: 1fr auto;
+  }
+  .draftPick span {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+}
+.lineup > div > div {
+  position: relative;
+}
+.lineup img {
+  position: absolute;
+  inset: 0;
+}
+.draftPick img[hidden],
+.lineup img[hidden] {
+  display: none;
+}

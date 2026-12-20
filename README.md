@@ -1,4 +1,4 @@
-# Nexus 1.1.1
+# Nexus 1.2.0
 
 Companion independente para League of Legends no Windows 11 x64. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -40,6 +40,12 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 3. Escolha dois feitiços diferentes para D e F. Na Jungle, inclua Golpear. Feitiços ausentes do inventário ou pares incompletos bloqueiam o envio. A configuração de feitiços é compartilhada entre contas. Confira os perfis antes de ativar.
 4. No **Dashboard**, ligue Auto Runas e Auto Spells de forma independente. Ambos começam desligados. O Nexus aguarda a confirmação do campeão na seleção, inclusive manual, e verifica o turno concluído. Faz uma tentativa por recurso, campeão e partida. Mudanças posteriores no LoL não são reaplicadas continuamente. Consulte os eventos e confira o resultado no cliente antes do carregamento.
 5. Os atrasos de Auto Pick e Auto Ban vão de 0 a 10.000 ms desde a primeira observação do turno ativo. O pré-pick permanece imediato. A medição é aproximada. Um atraso alto pode ultrapassar o tempo restante.
+
+## Nexus 1.2.0 • Assistente de seleção
+
+O Dashboard compara as equipes durante a seleção 5x5. Usa intenções aliadas e campeões visíveis dos adversários. Os perfis locais de dano, tanque, controle forte e linha de frente são estimativas independentes da build. Perfis desconhecidos ficam fora da contagem.
+
+A partir de três fontes de um mesmo tipo de dano que superem as demais fontes de dano combinadas, o painel sinaliza excesso. Para sugerir picks, exclui sua própria posição da análise e prioriza as lacunas dos aliados, mantendo a ordem do Script nos empates. Exibe vitórias, derrotas e taxa de vitória na amostra recente de Solo/Duo e Flex. Não altera automações. A consulta de disponibilidade é independente e só exibe opções da rota confirmadas pelo cliente, sem bans nem conflito com escolhas visíveis. Na simulação, uma lista de exemplo aparece se Mid estiver vazio.
 
 ## Nexus 1.1.1 • Correções na Pesquisa
 
@@ -155,6 +161,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 1.2.0 passaram 54 testes Rust e três testes de composição com `node --experimental-strip-types --test tests/advisor.mjs`. O build passou e a simulação em Chromium cobriu larguras de 760 a 1500 px, indisponibilidade dos retratos, edição da lista, saída da seleção e filtro diário. Dados de seleção sintéticos. Validação com a LCU real e instalação no Windows seguem pendentes.
+
 Na 1.1.1, 52 testes passaram. Os novos testes cobrem resumos compactos, números em texto, identidades parciais ou conflitantes, confirmação das derrotas, negativa de acesso e recuperação de partidas com um servidor local de teste. No Chromium, o erro do nome vertical foi reproduzido com retratos bloqueados. Após a correção, itens de 23 pixels e a coluna do jogador foram verificados de 760 a 1800 pixels. A consulta ao perfil real relatado ainda precisa ser validada no LoL.
 
 Na 1.1.0, os 47 testes do núcleo passaram, incluindo validação de Riot ID, perfis privados, identificação de participantes, ranqueadas, partidas repetidas e dados parciais. No Chromium foram verificadas consultas simuladas, detalhes das duas equipes, navegação por participante, persistência e isolamento das listas locais e larguras de 760 a 1450 px. O contrato foi conferido no esquema da LCU. Ainda é necessário validar a busca no cliente real.
@@ -193,8 +201,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 1.1.1 release/Nexus_1.1.1_x64-setup.exe
+npm run tauri signer sign -- --app-version 1.2.0 release/Nexus_1.2.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.1.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.2.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

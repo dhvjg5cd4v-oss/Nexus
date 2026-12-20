@@ -1,3 +1,4 @@
+import { Advisor, preview, type Draft } from "./Advisor";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -138,6 +139,7 @@ const defaults: Config = {
   roles: {},
 };
 const initial = {
+  draft: null as Draft | null,
   online: false,
   installed: false,
   detected: false,
@@ -338,6 +340,7 @@ function App() {
           "EndOfGame",
         ][step],
         champion: step === 3 || step === 4 ? 103 : 0,
+        draft: step === 3 ? preview(c.roles.middle ?? []) : null,
         role: step === 3 ? "middle" : "",
         diagnostic: "Simulação local",
       }
@@ -693,6 +696,22 @@ function App() {
                   </button>
                 </article>
                 <Today data={data} open={() => nav(2)} />
+                {s.phase === "ChampSelect" && (
+                  <Advisor
+                    draft={s.draft}
+                    role={roles[s.role as keyof typeof roles]}
+                    configured={!!c.roles[s.role]?.length}
+                    simulation={sim}
+                    stats={data}
+                    name={name}
+                    portrait={(id) => portrait(champ(id))}
+                    edit={() => {
+                      nav(1);
+                      route(s.role as keyof typeof roles);
+                      setMode("roles");
+                    }}
+                  />
+                )}
                 <section className="automation">
                   <h3>
                     <Zap size={18} />
