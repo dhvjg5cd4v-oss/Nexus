@@ -11,31 +11,13 @@ import { Crosshair, PanelsTopLeft, X, Flame } from "lucide-react";
 import { sample, tiers, type Stats } from "./Progress";
 import "./overlay.css";
 
-const widgets = {
-  profile: "Perfil",
-  rank: "Elo e LP",
-  history: "Últimos 10",
-  streak: "Winstreak",
-  session: "Sessão diária",
-  goal: "Meta",
-  live: "Partida ao vivo",
-};
-export const defaultOverlay = {
-  mode: "manual",
-  width: 360,
-  font: 14,
-  opacity: 94,
-  color: "#71e3c1",
-  transparent: false,
-  locked: false,
-  passthrough: false,
-  streamer: false,
-  alias: "",
-  widgets: Object.keys(widgets),
-};
-export type Options = typeof defaultOverlay;
+import { widgets, defaultOverlay, type Options } from "./hudSettings";
+import { HudChart, DailyGoals, Transfer, Appearance } from "./HudTools";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+export { defaultOverlay, type Options };
 type Queue = Pick<
   Stats["queues"][number],
+  | "series"
   | "tier"
   | "division"
   | "lp"
@@ -90,9 +72,13 @@ function Panel({
           width: o.width,
           fontSize: o.font,
           "--accent": o.color,
+          "--ink": o.foreground,
           background: o.transparent
             ? "transparent"
-            : "rgba(12,17,27," + o.opacity / 100 + ")",
+            : o.background +
+              Math.round(o.opacity * 2.55)
+                .toString(16)
+                .padStart(2, "0"),
           cursor: movable ? "grab" : "default",
         } as CSSProperties
       }
@@ -197,6 +183,17 @@ function Panel({
               </b>
             </div>
           )}
+          {has("chart") && (
+            <HudChart series={q.series ?? []} period={o.period} />
+          )}
+          {has("daily") && (
+            <DailyGoals
+              wins={q.wins}
+              lp={q.delta}
+              partial={q.partial_lp}
+              options={o}
+            />
+          )}
           {has("goal") && (
             <div className="hudRow">
               Meta
@@ -250,7 +247,7 @@ export function OverlayWindow() {
       return;
     }
     const off = listen<Frame>("hud-update", (event) => set(event.payload), {
-      target: "progress",
+      target: getCurrentWindow().label,
     });
     return () => {
       void off.then((fn) => fn());
@@ -337,19 +334,27 @@ export function Customization({
     </label>
   );
   const example = !stats?.name && !stats?.live;
+  const groups = [
+    o.widgets.filter((id) => !o.detached.includes(id)),
+    ...o.widgets.filter((id) => o.detached.includes(id)).map((id) => [id]),
+  ].filter((ids) => ids.length);
+
   return (
     <div className="customize">
       <div className="hudPreview">
         <section>
           <h3>Prévia do overlay</h3>
           <div className="hudStage">
-            <Panel
-              preview
-              options={o}
-              data={example ? sample(true) : stats!}
-              version={version}
-              marker={example ? "Exemplo" : sim ? "Simulação" : ""}
-            />
+            {groups.map((ids) => (
+              <Panel
+                key={ids.join()}
+                preview
+                options={{ ...o, widgets: ids }}
+                data={example ? sample(true) : stats!}
+                version={version}
+                marker={example ? "Exemplo" : sim ? "Simulação" : ""}
+              />
+            ))}
           </div>
           <div className="hudButtons">
             <button
@@ -431,6 +436,9 @@ export function Customization({
               onClick={() =>
                 edit({
                   ...defaultOverlay,
+                  daily_wins: o.daily_wins,
+                  daily_lp: o.daily_lp,
+                  period: o.period,
                   streamer: o.streamer,
                   alias: o.alias,
                   mode: o.mode,
@@ -457,27 +465,47 @@ export function Customization({
               Streamer
             </button>
           </div>
-          <h3>Informações</h3>
+          <h3>Widgets</h3>
+          <p>
+            Destaque um widget para arrastá-lo em uma janela própria no Windows.
+          </p>
           <div className="hudChoices">
             {Object.entries(widgets).map(([k, v]) => (
-              <label key={k}>
-                <input
-                  type="checkbox"
-                  checked={o.widgets.includes(k)}
-                  disabled={o.widgets.length === 1 && o.widgets.includes(k)}
-                  onChange={(e) =>
+              <div className="widgetOption" key={k}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={o.widgets.includes(k)}
+                    disabled={o.widgets.length === 1 && o.widgets.includes(k)}
+                    onChange={(e) =>
+                      edit({
+                        widgets: e.target.checked
+                          ? [...o.widgets, k]
+                          : o.widgets.filter((x) => x !== k),
+                      })
+                    }
+                  />
+                  {v}
+                </label>
+                <button
+                  disabled={!o.widgets.includes(k)}
+                  aria-pressed={o.detached.includes(k)}
+                  aria-label={"Destacar " + v}
+                  onClick={() =>
                     edit({
-                      widgets: e.target.checked
-                        ? [...o.widgets, k]
-                        : o.widgets.filter((x) => x !== k),
+                      detached: o.detached.includes(k)
+                        ? o.detached.filter((id) => id !== k)
+                        : [...o.detached, k],
                     })
                   }
-                />
-                {v}
-              </label>
+                >
+                  {o.detached.includes(k) ? "Agrupar" : "Destacar"}
+                </button>
+              </div>
             ))}
           </div>
         </section>
+        <Appearance o={o} edit={edit} />
         <section>
           <h3>Aparência</h3>
           {slider("width", "Largura", 280, 520)}
@@ -514,6 +542,7 @@ export function Customization({
             transmitir, capture a janela Nexus • Overlay no OBS.
           </p>
         </section>
+        <Transfer o={o} update={update} />
       </div>
     </div>
   );

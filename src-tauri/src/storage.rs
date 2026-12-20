@@ -211,16 +211,34 @@ impl Store {
 
 impl Store {
     pub fn overlay_position(&self) -> Result<Option<(i32, i32)>> {
+        self.widget_position(1)
+    }
+    pub fn widget_position(&self, id: usize) -> Result<Option<(i32, i32)>> {
         use rusqlite::OptionalExtension;
         self.0
-            .query_row("SELECT x,y FROM overlay_position WHERE id=1", [], |r| {
+            .query_row("SELECT x,y FROM overlay_position WHERE id=?", [id], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .optional()
     }
     pub fn move_overlay(&self, x: i32, y: i32) -> Result<()> {
-        self.0
-            .execute("REPLACE INTO overlay_position VALUES(1,?,?)", [x, y])?;
+        self.move_widget(1, x, y)
+    }
+    pub fn restore_widgets(&self, positions: &[Option<(i32, i32)>]) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute("DELETE FROM overlay_position", [])?;
+        for (index, position) in positions.iter().enumerate() {
+            if let Some((x, y)) = position {
+                self.move_widget(index + 1, *x, *y)?;
+            }
+        }
+        tx.commit()
+    }
+    pub fn move_widget(&self, id: usize, x: i32, y: i32) -> Result<()> {
+        self.0.execute(
+            "REPLACE INTO overlay_position VALUES(?,?,?)",
+            rusqlite::params![id, x, y],
+        )?;
         Ok(())
     }
 }

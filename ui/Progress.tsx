@@ -57,7 +57,8 @@ export type Stats = {
   live: Live | null;
 };
 export const compact = isTauri()
-  ? getCurrentWindow().label === "progress"
+  ? getCurrentWindow().label === "progress" ||
+    getCurrentWindow().label.startsWith("widget-")
   : new URLSearchParams(location.search).has("compact");
 const signed = (n: number | null) => (n == null ? "—" : (n > 0 ? "+" : "") + n);
 export function sample(playing: boolean): Stats {

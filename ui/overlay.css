@@ -176,3 +176,74 @@
     position: static;
   }
 }
+.hud,
+.hud .hudBrand,
+.hud .hudRow,
+.hud .hudRow b {
+  color: var(--ink);
+}
+.hud {
+  text-shadow: none;
+}
+.hudTrend svg {
+  display: block;
+  width: 100%;
+  height: 3.3em;
+  margin-top: 0.3em;
+}
+.hudTrend span {
+  font-size: 0.84em;
+  opacity: 0.8;
+}
+.hudDaily {
+  display: grid;
+  gap: 0.5em;
+}
+.dailyBar {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+  border-radius: 10px;
+  margin-top: 0.35em;
+}
+.dailyBar div {
+  height: 5px;
+  background: var(--accent);
+  border-radius: 10px;
+}
+.customize .hudChoices {
+  grid-template-columns: 1fr;
+}
+.widgetOption {
+  display: flex;
+  gap: 6px;
+}
+.widgetOption label {
+  flex: 1;
+}
+.widgetOption button {
+  font-size: 12px;
+  min-width: 84px;
+  justify-content: center;
+}
+.widgetOption button[aria-pressed="true"] {
+  color: var(--mint);
+  background: #153b3c;
+}
+.customize .hudTarget {
+  width: 94px;
+  margin-left: auto;
+  padding: 6px;
+}
+.hudStage {
+  flex-direction: column;
+  gap: 10px;
+  max-height: 65vh;
+}
+.customize .hudPreview {
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+@media (max-width: 1080px) {
+  .customize .hudPreview {
+    max-height: none;
+  }
+}

@@ -1,4 +1,4 @@
-# Nexus 1.4.0
+# Nexus 1.5.0
 
 Companion independente para League of Legends no Windows 11 x64. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -40,6 +40,14 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 3. Escolha dois feitiços diferentes para D e F. Na Jungle, inclua Golpear. Feitiços ausentes do inventário ou pares incompletos bloqueiam o envio. A configuração de feitiços é compartilhada entre contas. Confira os perfis antes de ativar.
 4. No **Dashboard**, ligue Auto Runas e Auto Spells de forma independente. Ambos começam desligados. O Nexus aguarda a confirmação do campeão na seleção, inclusive manual, e verifica o turno concluído. Faz uma tentativa por recurso, campeão e partida. Mudanças posteriores no LoL não são reaplicadas continuamente. Consulte os eventos e confira o resultado no cliente antes do carregamento.
 5. Os atrasos de Auto Pick e Auto Ban vão de 0 a 10.000 ms desde a primeira observação do turno ativo. O pré-pick permanece imediato. A medição é aproximada. Um atraso alto pode ultrapassar o tempo restante.
+
+## Nexus 1.5.0 • Overlay avançado
+
+Em **Personalização → Widgets**, marque as informações que deseja mostrar. A atualização preserva a lista anterior. **Destacar** abre uma janela independente quando o overlay está visível. Arraste a janela com a trava e a passagem de cliques desativadas. **Agrupar** devolve o widget ao painel. O Nexus guarda posições por widget. Centralizar restaura a distribuição inicial. Ctrl + Shift + F10 e os modos de exibição controlam o conjunto. No OBS, capture cada janela destacada separadamente.
+
+O gráfico de LP usa a diferença desde a primeira leitura disponível nas últimas 24 horas, 7 ou 30 dias. São necessárias duas leituras. As metas começam em 3 vitórias e +50 LP, podem ser editadas e usam os totais da fila selecionada em Progresso, separados por conta e reiniciados à meia-noite local. A meta de elo continua independente. Escolha um tema ou ajuste as cores de fundo, texto e destaque.
+
+Em **Personalização → Transferir overlay**, exporte o JSON na pasta Downloads. Ele leva posições, widgets, metas, aparência, preferências de exibição e o apelido de transmissão. Não inclui credenciais, histórico de jogos, identificadores da conta ou configurações de automação. Importe o arquivo no outro computador e clique em Aplicar layout. O modo Streamer já ativo no destino é preservado. Posições fora dos monitores disponíveis voltam à distribuição inicial.
 
 ## Nexus 1.4.0 • Calendário de partidas
 
@@ -175,6 +183,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 
 ## Estado da validação
 
+Na 1.5.0 passaram 63 testes Rust e 14 testes com `node --experimental-strip-types --test tests/*.mjs`. Build da interface concluído. A simulação em Chromium cobriu prévia de widgets separados, temas, metas, exportação e importação, arquivo inválido, Streamer e troca de fila. Janelas nativas, restauração em múltiplos monitores, atalho e gravação em Downloads ainda dependem de validação manual no Windows.
+
 Na 1.4.0 passaram 59 testes Rust e 11 testes com `node --experimental-strip-types --test tests/*.mjs`, incluindo migração do SQLite, deduplicação, virada de ano, semanas e elos superiores. Build concluído. A simulação em Chromium entre 760 e 1500 px cobriu a troca de mês, dia e fila, os limites do calendário, a tabela diária e a aba Desempenho. A instalação no Windows e o histórico real da LCU ainda precisam de validação.
 
 Na 1.3.0 passaram 57 testes Rust e 7 testes com `node --experimental-strip-types --test tests/*.mjs`. Build da interface concluído. Simulação em Chromium entre 760 e 1500 px cobriu a troca de fila, horários, dias, seleção de relatório e dados insuficientes. Linhas do tempo e adversários validados com dados sintéticos. Ainda falta validar a instalação e o retorno da LCU real no Windows.
@@ -219,8 +229,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 1.4.0 release/Nexus_1.4.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 1.5.0 release/Nexus_1.5.0_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.4.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.5.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

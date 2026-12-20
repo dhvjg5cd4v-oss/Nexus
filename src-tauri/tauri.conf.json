@@ -1,6 +1,6 @@
 {
   "productName": "Nexus",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "identifier": "br.nexus.companion",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -38,7 +38,7 @@
       "capabilities": [
         {
           "identifier": "overlay",
-          "windows": ["progress"],
+          "windows": ["progress", "widget-*"],
           "permissions": ["core:event:allow-listen","core:event:allow-unlisten"]
         },
         {

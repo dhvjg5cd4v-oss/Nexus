@@ -179,7 +179,7 @@ pub fn start() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "progress" {
+                if nexus::overlay::slot(window.label()).is_some() {
                     api.prevent_close();
                     hud::toggle_overlay(window.app_handle());
                 } else if window.label() == "main" && window.hide().is_ok() {
@@ -194,6 +194,8 @@ pub fn start() {
             save,
             pause,
             hud::compact,
+            hud::restore_layout,
+            hud::export_overlay,
             hud::center_overlay,
             hud::drag_overlay,
             hud::fit_overlay,

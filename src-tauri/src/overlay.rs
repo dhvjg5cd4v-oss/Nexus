@@ -13,6 +13,12 @@ pub enum Mode {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Options {
+    pub detached: Vec<String>,
+    pub background: String,
+    pub foreground: String,
+    pub daily_wins: u16,
+    pub daily_lp: u16,
+    pub period: u8,
     pub mode: Mode,
     pub width: u16,
     pub font: u8,
@@ -28,6 +34,12 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            detached: vec![],
+            background: "#0c111b".into(),
+            foreground: "#f5f8ff".into(),
+            daily_wins: 3,
+            daily_lp: 50,
+            period: 7,
             mode: Mode::Manual,
             width: 360,
             font: 14,
@@ -39,7 +51,7 @@ impl Default for Options {
             streamer: false,
             alias: String::new(),
             widgets: [
-                "profile", "rank", "history", "streak", "session", "goal", "live",
+                "profile", "rank", "history", "streak", "session", "goal", "live", "chart", "daily",
             ]
             .map(String::from)
             .to_vec(),
@@ -103,6 +115,7 @@ impl Options {
                 json!({
                     "tier":q.tier,"division":q.division,"lp":q.lp,"delta":q.delta,"partial_lp":q.partial_lp,
                     "wins":q.wins,"losses":q.losses,"streak":q.streak,"ongoing":q.ongoing,
+                    "series": if self.widgets.iter().any(|w|w=="chart"){q.series.as_slice()}else{&[]},
                     "points":q.points,"goal":q.goal,"games":games
                 })
             })
@@ -111,5 +124,37 @@ impl Options {
             "name":self.display_name(&p.name),"icon":if self.streamer{None}else{p.icon},
             "queues":queues,"live":p.live
         })
+    }
+}
+
+// Stable order: SQLite slot 1 belongs to the original combined panel.
+pub const WIDGETS: [&str; 9] = [
+    "profile", "rank", "history", "streak", "session", "goal", "live", "chart", "daily",
+];
+pub fn slot(label: &str) -> Option<usize> {
+    if label == "progress" {
+        return Some(1);
+    }
+    let name = label.strip_prefix("widget-")?;
+    WIDGETS.iter().position(|&v| v == name).map(|n| n + 2)
+}
+impl Options {
+    pub fn panels(&self) -> Vec<(String, Vec<String>)> {
+        let mut grouped = vec![];
+        let mut panels = vec![];
+        for widget in WIDGETS {
+            if !self.widgets.iter().any(|w| w == widget) {
+                continue;
+            }
+            if self.detached.iter().any(|w| w == widget) {
+                panels.push((format!("widget-{widget}"), vec![widget.to_owned()]));
+            } else {
+                grouped.push(widget.to_owned())
+            }
+        }
+        if !grouped.is_empty() {
+            panels.insert(0, ("progress".into(), grouped))
+        }
+        panels
     }
 }
