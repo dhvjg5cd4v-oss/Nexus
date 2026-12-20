@@ -2,6 +2,7 @@
 // fields from the selected public profile leave this module.
 use super::{Client, Result, Shared};
 use crate::progress::{kda, ranked, QUEUES};
+use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::HashMap, time::Duration};
@@ -31,7 +32,7 @@ pub async fn request(shared: &Shared, query: Query) -> Result<Value> {
     let (reply, rx) = oneshot::channel();
     tx.try_send(Request { query, reply })
         .map_err(|_| "Pesquisa ocupada. Tente novamente.")?;
-    tokio::time::timeout(Duration::from_secs(18), rx)
+    tokio::time::timeout(Duration::from_secs(26), rx)
         .await
         .map_err(|_| "O cliente demorou para responder.")?
         .map_err(|_| OFFLINE)?
@@ -40,6 +41,8 @@ pub async fn request(shared: &Shared, query: Query) -> Result<Value> {
 struct Selection {
     puuid: String,
     summoner: Option<u64>,
+    account: Option<u64>,
+    name: String,
     games: HashMap<u64, Option<Value>>,
 }
 pub(super) async fn serve(client: &Client, shared: &Shared) {
@@ -142,27 +145,214 @@ async fn lookup(client: &Client, input: &str, selected: &mut Selection) -> Resul
     let name = verify(&player, &expected, uid)?;
     let mut target = Selection {
         puuid: uid.into(),
-        summoner: player["summonerId"].as_u64().filter(|x| *x > 0),
+        summoner: positive(&player["summonerId"]),
+        account: positive(&player["accountId"]),
+        name: name.to_lowercase(),
         games: HashMap::new(),
     };
-    let rank_path = format!("/lol-ranked/v1/ranked-stats/{uid}");
-    let history_path =
-        format!("/lol-match-history/v1/products/lol/{uid}/matches?begIndex=0&endIndex=20");
-    let (rank, h) = tokio::join!(client.get(&rank_path), client.get(&history_path));
-    let ranks = rank_summary(&rank.unwrap_or_default());
-    let (games, complete) = history(&h.unwrap_or_default(), &mut target);
+    let (ranks, (games, note)) =
+        tokio::join!(fetch_ranks(client, uid), fetch_history(client, &mut target));
     *selected = target;
     Ok(
         json!({"name":name,"level":player["summonerLevel"].as_u64(),"icon":player["profileIconId"].as_u64(),
-        "ranks":ranks,"games":games,"complete":complete}),
+        "ranks":ranks,"games":games,"complete":note.is_none(),"historyNote":note}),
     )
 }
+fn numeric(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+fn positive(v: &Value) -> Option<u64> {
+    numeric(v).filter(|x| *x > 0)
+}
 fn rank_summary(rank: &Value) -> [Value; 2] {
-    QUEUES.map(|(_,key)|{
-        let r=ranked(rank,key);
-        if !r.is_object(){return Value::Null}
-        json!({"tier":r["tier"].as_str(),"division":r["division"].as_str(),"lp":r["leaguePoints"].as_u64(),"wins":r["wins"].as_u64(),"losses":r["losses"].as_u64()})
+    QUEUES.map(|(_, key)| {
+        let r = ranked(rank, key);
+        if !r.is_object() {
+            return Value::Null;
+        }
+        let wins = numeric(&r["wins"]);
+        // The client may return zero as a placeholder on third-party profiles.
+        let losses = positive(&r["losses"]);
+        json!({"tier":r["tier"].as_str(),"division":r["division"].as_str(),
+               "lp":numeric(&r["leaguePoints"]),"wins":wins,"losses":losses})
     })
+}
+fn supplement(ranks: &mut [Value; 2], ladders: &Value, uid: &str) {
+    for (r, (_, key)) in ranks.iter_mut().zip(QUEUES) {
+        if !r.is_object() || !r["losses"].is_null() {
+            continue;
+        }
+        let Some(ladder) = ladders
+            .as_array()
+            .and_then(|all| all.iter().find(|l| l["queueType"] == key))
+        else {
+            continue;
+        };
+        let entry = &ladder["requestedRankedEntry"];
+        if entry["puuid"] != uid
+            || numeric(&entry["wins"]) != numeric(&r["wins"])
+            || entry["tier"].as_str().is_some_and(|tier| r["tier"] != tier)
+        {
+            continue;
+        }
+        if let Some(losses) = positive(&entry["losses"]) {
+            r["losses"] = json!(losses);
+        }
+    }
+}
+async fn fetch_ranks(client: &Client, uid: &str) -> [Value; 2] {
+    let rank = client
+        .get(&format!("/lol-ranked/v1/ranked-stats/{uid}"))
+        .await
+        .unwrap_or_default();
+    let mut ranks = rank_summary(&rank);
+    if ranks
+        .iter()
+        .any(|r| positive(&r["wins"]).is_some() && r["losses"].is_null())
+    {
+        if let Some(ladders) = client
+            .get(&format!("/lol-ranked/v1/league-ladders/{uid}"))
+            .await
+        {
+            supplement(&mut ranks, &ladders, uid)
+        }
+    }
+    ranks
+}
+
+fn history_rows(h: &Value) -> Option<&Vec<Value>> {
+    h["games"]["games"]
+        .as_array()
+        .or_else(|| h["games"].as_array())
+        .or_else(|| h.as_array())
+}
+fn game_id(g: &Value) -> Option<u64> {
+    positive(&g["gameId"]).filter(|n| *n <= 9007199254740991)
+}
+fn playable(g: &Value) -> bool {
+    !g["endOfGameResult"]
+        .as_str()
+        .is_some_and(|s| s == "Remake" || s.starts_with("Abort_"))
+}
+async fn fetch_history(
+    client: &Client,
+    target: &mut Selection,
+) -> (Vec<Value>, Option<&'static str>) {
+    let path = format!(
+        "{}/lol-match-history/v1/products/lol/{}/matches",
+        client.url, target.puuid
+    );
+    let mut limited = false;
+    let mut attempts = [(20, 7), (10, 4)].into_iter();
+    let page = loop {
+        let Some((count, secs)) = attempts.next() else {
+            return (vec![], Some("O histórico não respondeu a tempo."));
+        };
+        let response = client
+            .http
+            .get(&path)
+            .query(&[("begIndex", 0), ("endIndex", count)])
+            .timeout(Duration::from_secs(secs))
+            .send()
+            .await;
+        let response = match response {
+            Ok(r) => r,
+            Err(e) if !limited && e.is_timeout() => {
+                limited = true;
+                continue;
+            }
+            Err(_) => {
+                return (
+                    vec![],
+                    Some("Falha de comunicação com o histórico do cliente."),
+                )
+            }
+        };
+        match response.status().as_u16() {
+            200 => match response.json::<Value>().await {
+                Ok(v) => break v,
+                Err(_) => return (vec![], Some("O cliente enviou um histórico incompleto.")),
+            },
+            401 | 403 => {
+                return (
+                    vec![],
+                    Some("O cliente não autorizou a leitura deste histórico."),
+                )
+            }
+            429 => {
+                return (
+                    vec![],
+                    Some("Limite de consultas atingido. Aguarde antes de tentar novamente."),
+                )
+            }
+            400 | 500..=599 if !limited => {
+                limited = true;
+                continue;
+            }
+            _ => {
+                return (
+                    vec![],
+                    Some("O cliente não disponibilizou o histórico deste jogador."),
+                )
+            }
+        }
+    };
+    let Some(rows) = history_rows(&page) else {
+        return (vec![], Some("O formato do histórico não foi reconhecido."));
+    };
+    let mut rows: Vec<_> = rows.iter().filter(|g| playable(g)).cloned().collect();
+    rows.sort_by_key(|g| std::cmp::Reverse(numeric(&g["gameCreation"]).unwrap_or_default()));
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|g| game_id(g).is_none_or(|id| seen.insert(id)));
+    rows.truncate(20);
+    // Some summaries omit the identity or result. Only look up games from
+    // this verified profile, and require a matching participant in the detail.
+    let missing: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| subject(g, target, true).is_none_or(|p| outcome(p).is_none()))
+        .filter_map(|(i, g)| Some((i, game_id(g)?)))
+        .collect();
+    let mut requests = stream::iter(missing)
+        .map(|(i, id)| async move {
+            let game = client
+                .get(&format!("/lol-match-history/v1/games/{id}"))
+                .await;
+            (i, id, game)
+        })
+        .buffer_unordered(3);
+    let budget = tokio::time::sleep(Duration::from_secs(4));
+    tokio::pin!(budget);
+    loop {
+        tokio::select! {
+            _=&mut budget=>break,
+            next=requests.next()=>match next{
+                None=>break,
+                Some((i,id,Some(g))) if game_id(&g)==Some(id)&&subject(&g,target,false).is_some()=>rows[i]=g,
+                _=>{}
+            }
+        }
+    }
+    let (games, complete) = history(&Value::Array(rows), target);
+    let note = if !complete && games.is_empty() {
+        Some("O cliente retornou partidas, mas não confirmou o jogador ou o resultado.")
+    } else if !complete {
+        Some("Histórico parcial. Algumas partidas não puderam ser confirmadas.")
+    } else if limited {
+        Some("O cliente respondeu à consulta reduzida de até 10 partidas.")
+    } else {
+        None
+    };
+    (games, note)
+}
+fn outcome(p: &Value) -> Option<bool> {
+    let win = &p["stats"]["win"];
+    win.as_bool()
+        .or_else(|| match win.as_str()?.to_ascii_lowercase().as_str() {
+            "win" | "true" => Some(true),
+            "fail" | "loss" | "false" => Some(false),
+            _ => None,
+        })
 }
 fn lane(p: &Value) -> Option<&'static str> {
     let t = &p["timeline"];
@@ -187,53 +377,82 @@ fn stats(p: &Value) -> Value {
     let items: Vec<_> = (0..7)
         .map(|i| s[format!("item{i}")].as_u64().filter(|v| *v > 0))
         .collect();
-    json!({"champion":p["championId"].as_u64(),"kda":kda(s),"win":s["win"].as_bool(),"cs":cs,
+    json!({"champion":p["championId"].as_u64(),"kda":kda(s),"win":outcome(p),"cs":cs,
         "damage":s["totalDamageDealtToChampions"].as_u64(),"vision":s["visionScore"].as_u64(),"items":items,"role":lane(p)})
+}
+// Use the strongest identifier actually present. Never replace a conflicting
+// PUUID with a display-name match. All-zero identifiers are placeholders.
+fn identifies(p: &Value, t: &Selection) -> Option<bool> {
+    if let Some(uid) = p["puuid"]
+        .as_str()
+        .filter(|id| id.chars().any(|c| c != '0' && c != '-'))
+    {
+        return Some(uid == t.puuid);
+    }
+    if let (Some(a), Some(b)) = (positive(&p["summonerId"]), t.summoner) {
+        return Some(a == b);
+    }
+    if let (Some(a), Some(b)) = (
+        positive(&p["currentAccountId"]).or_else(|| positive(&p["accountId"])),
+        t.account,
+    ) {
+        return Some(a == b);
+    }
+    riot_id(p).map(|name| name.to_lowercase() == t.name)
 }
 fn subject<'a>(g: &'a Value, target: &Selection, allow_single: bool) -> Option<&'a Value> {
     let rows = g["participants"].as_array()?;
-    let ids = g["participantIdentities"].as_array();
-    if allow_single && rows.len() == 1 && ids.is_none_or(Vec::is_empty) {
-        return rows.first();
-    }
-    let mut found = ids?.iter().filter(|i| {
-        let p = &i["player"];
-        if p["puuid"].as_str().is_some_and(|v| !v.is_empty()) {
-            p["puuid"] == target.puuid
-        } else {
-            target.summoner.is_some() && p["summonerId"].as_u64() == target.summoner
+    let ids = g["participantIdentities"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if rows.len() == 1 && ids.len() <= 1 && allow_single {
+        let row = &rows[0];
+        if identifies(row, target) == Some(false)
+            || ids
+                .first()
+                .is_some_and(|i| identifies(&i["player"], target) == Some(false))
+        {
+            return None;
         }
-    });
-    let id = found.next()?["participantId"].as_u64()?;
-    if found.next().is_some() {
-        return None;
+        return Some(row);
     }
-    let mut matching = rows.iter().filter(|p| p["participantId"] == id);
+    let mut found = ids
+        .iter()
+        .filter(|i| identifies(&i["player"], target) == Some(true));
+    let participant_id = if let Some(who) = found.next() {
+        if found.next().is_some() {
+            return None;
+        }
+        Some(numeric(&who["participantId"])?)
+    } else if ids.is_empty() {
+        None
+    } else {
+        return None;
+    };
+    let mut matching = rows.iter().filter(|row| match participant_id {
+        Some(id) => numeric(&row["participantId"]) == Some(id),
+        None => identifies(row, target) == Some(true),
+    });
     let row = matching.next()?;
-    matching.next().is_none().then_some(row)
+    (matching.next().is_none() && identifies(row, target) != Some(false)).then_some(row)
 }
 fn history(h: &Value, target: &mut Selection) -> (Vec<Value>, bool) {
-    let Some(rows) = h["games"]["games"].as_array() else {
+    let Some(rows) = history_rows(h) else {
         return (vec![], false);
     };
     let mut rows: Vec<_> = rows.iter().collect();
-    rows.sort_by_key(|g| std::cmp::Reverse(g["gameCreation"].as_u64().unwrap_or_default()));
+    rows.sort_by_key(|g| std::cmp::Reverse(numeric(&g["gameCreation"]).unwrap_or_default()));
     let mut games = Vec::new();
     let mut complete = true;
     for g in rows {
         if games.len() == 20 {
             break;
         }
-        if g["endOfGameResult"]
-            .as_str()
-            .is_some_and(|v| v == "Remake" || v.starts_with("Abort_"))
-        {
+        if !playable(g) {
             continue;
         }
-        let Some(id) = g["gameId"]
-            .as_u64()
-            .filter(|id| *id > 0 && *id <= 9007199254740991)
-        else {
+        let Some(id) = game_id(g) else {
             complete = false;
             continue;
         };
@@ -241,7 +460,7 @@ fn history(h: &Value, target: &mut Selection) -> (Vec<Value>, bool) {
             complete = false;
             continue;
         };
-        if !p["stats"]["win"].is_boolean() {
+        if outcome(p).is_none() {
             complete = false;
             continue;
         }
@@ -255,7 +474,7 @@ fn history(h: &Value, target: &mut Selection) -> (Vec<Value>, bool) {
             None
         };
         target.games.insert(id, board);
-        games.push(json!({"id":id,"date":g["gameCreation"].as_u64(),"seconds":g["gameDuration"].as_u64(),"queue":g["queueId"].as_u64(),"mode":g["gameMode"].as_str(),"player":stats(p)}));
+        games.push(json!({"id":id,"date":numeric(&g["gameCreation"]),"seconds":numeric(&g["gameDuration"]),"queue":numeric(&g["queueId"]),"mode":g["gameMode"].as_str(),"player":stats(p)}));
     }
     (games, complete)
 }
@@ -275,18 +494,18 @@ async fn details(client: &Client, id: u64, target: &Selection) -> Result<Value> 
 }
 fn scoreboard(g: &Value, id: u64, target: &Selection) -> Result<Value> {
     let err = "Não foi possível confirmar os participantes desta partida.";
-    if g["gameId"] != id || subject(g, target, false).is_none() {
+    if game_id(g) != Some(id) || subject(g, target, false).is_none() {
         return Err(err.into());
     }
     let ids = g["participantIdentities"].as_array().ok_or(err)?;
     let mut rows = vec![];
     for p in g["participants"].as_array().ok_or(err)?.iter().take(16) {
-        let Some(pid) = p["participantId"].as_u64() else {
+        let Some(pid) = numeric(&p["participantId"]) else {
             continue;
         };
         let name = ids
             .iter()
-            .find(|i| i["participantId"] == pid)
+            .find(|i| numeric(&i["participantId"]) == Some(pid))
             .and_then(|i| riot_id(&i["player"]));
         rows.push(json!({"team":p["teamId"].as_u64(),"name":name,"player":stats(p)}));
     }
@@ -407,5 +626,125 @@ mod tests {
             lane(&json!({"timeline":{"lane":"BOTTOM","role":"DUO_CARRY"}})),
             Some("ADC")
         );
+    }
+
+    #[test]
+    fn compact_profiles_with_blank_ids_and_string_numbers() {
+        let mut target = selected();
+        let row = json!({"gameId":"54","queueId":"420","gameCreation":"1700000000000","gameDuration":"1600",
+        "participants":[{"participantId":0,"championId":24,"stats":{"win":"Win"}}],
+        "participantIdentities":[{"participantId":0,"player":{"puuid":"00000000-0000-0000-0000-000000000000","summonerId":0}}]});
+        let (games, complete) = history(&json!({"games":[row]}), &mut target);
+        assert!(complete);
+        assert_eq!(games[0]["player"]["win"], true);
+        assert_eq!(games[0]["id"], 54);
+        assert_eq!(games[0]["queue"], 420);
+        assert_eq!(games[0]["seconds"], 1600);
+        let mut wrong = row.clone();
+        wrong["participantIdentities"][0]["player"]["puuid"] = json!("someone-else");
+        assert!(subject(&wrong, &target, true).is_none());
+    }
+
+    #[test]
+    fn matching_requires_a_unique_identity_and_rejects_conflicts() {
+        let mut target = selected();
+        target.account = Some(789);
+        target.name = "sombra#br1".into();
+        let mut g = game(4);
+        for identity in [
+            json!({"puuid":"0000","summonerId":"45"}),
+            json!({"currentAccountId":"789"}),
+            json!({"gameName":"Sombra","tagLine":"BR1"}),
+        ] {
+            g["participantIdentities"][1]["player"] = identity;
+            assert_eq!(subject(&g, &target, false).unwrap()["championId"], 103);
+        }
+        g["participantIdentities"][1]["player"]["puuid"] = json!("not-the-target");
+        assert!(subject(&g, &target, false).is_none());
+    }
+
+    #[test]
+    fn ladder_loss_count_must_be_confirmed_for_same_queue_and_player() {
+        let mut ranks = rank_summary(
+            &json!({"queueMap":{"RANKED_SOLO_5x5":{"tier":"PLATINUM","division":"II","leaguePoints":25,"wins":233,"losses":0}}}),
+        );
+        assert!(ranks[0]["losses"].is_null());
+        let mut response = json!([{"queueType":"RANKED_SOLO_5x5","requestedRankedEntry":{"puuid":"other","tier":"PLATINUM","wins":233,"losses":232}}]);
+        supplement(&mut ranks, &response, "target");
+        assert!(ranks[0]["losses"].is_null());
+        response[0]["requestedRankedEntry"]["puuid"] = json!("target");
+        response[0]["requestedRankedEntry"]["wins"] = json!(232);
+        supplement(&mut ranks, &response, "target");
+        assert!(ranks[0]["losses"].is_null());
+        response[0]["requestedRankedEntry"]["wins"] = json!(233);
+        supplement(&mut ranks, &response, "target");
+        assert_eq!(ranks[0]["losses"], 232);
+        assert!(ranks[1].is_null());
+    }
+
+    // Local fixture with no LCU credentials or real network services.
+    async fn fixture(
+        responses: Vec<(u16, Value)>,
+    ) -> (Client, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut paths = vec![];
+            for (code, body) in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                paths.push(line.split_whitespace().nth(1).unwrap().to_owned());
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).await.unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let reply = format!(
+                    "HTTP/1.1 {code} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.to_string().len()
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+            paths
+        });
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .unwrap();
+        (Client { url, http }, task)
+    }
+    #[tokio::test]
+    async fn recovers_a_missing_summary_from_verified_game_details() {
+        let (client, task) = fixture(vec![
+            (500, json!({})),
+            (200, json!({"games":{"games":[{"gameId":42}]}})),
+            (200, game(42)),
+        ])
+        .await;
+        let (games, note) = fetch_history(&client, &mut selected()).await;
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0]["player"]["champion"], 103);
+        assert!(note.unwrap().contains("10 partidas"));
+        let paths = task.await.unwrap();
+        assert!(paths[0].ends_with("endIndex=20") && paths[1].ends_with("endIndex=10"));
+        assert!(paths[2].ends_with("/games/42"));
+    }
+    #[tokio::test]
+    async fn denied_history_is_distinct_from_empty_history() {
+        for (code, expected) in [(403, true), (200, false)] {
+            let (client, task) = fixture(vec![(code, json!({"games":{"games":[]}}))]).await;
+            let (games, note) = fetch_history(&client, &mut selected()).await;
+            assert!(games.is_empty());
+            assert_eq!(note.is_some(), expected);
+            if expected {
+                assert!(note.unwrap().contains("não autorizou"))
+            }
+            assert_eq!(task.await.unwrap().len(), 1);
+        }
     }
 }

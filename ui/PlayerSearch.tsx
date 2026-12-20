@@ -50,6 +50,7 @@ type Player = {
   ranks: (Rank | null)[];
   games: Match[];
   complete: boolean;
+  historyNote?: string | null;
 };
 type Props = {
   sim: boolean;
@@ -289,17 +290,18 @@ export function PlayerSearch({
   }
   function icon(id: number | null) {
     const c = id ? champ(id) : null;
-    return c && cdn ? (
-      <img
-        key={id}
-        className="champIcon"
-        alt={c.name}
-        title={c.name}
-        src={cdn + "champion/" + c.id + ".png"}
-        onError={(e) => (e.currentTarget.hidden = true)}
-      />
-    ) : (
-      <span className="champIcon">{id ? "#" + id : "—"}</span>
+    return (
+      <span className="champIcon" title={c?.name}>
+        {id ? "#" + id : "—"}
+        {c && cdn && (
+          <img
+            key={c.id + cdn}
+            alt={c.name}
+            src={cdn + "champion/" + c.id + ".png"}
+            onError={(e) => (e.currentTarget.hidden = true)}
+          />
+        )}
+      </span>
     );
   }
   function items(p: Score) {
@@ -486,10 +488,12 @@ export function PlayerSearch({
                     ? "· " + r.lp + " LP"
                     : ""}
                 </b>
-                {r && (
+                {r && r.tier && !["NONE", "UNRANKED"].includes(r.tier) && (
                   <small>
-                    {r.wins ?? "—"}V · {r.losses ?? "—"}D ·{" "}
-                    {pct(r.wins, r.losses)}
+                    {r.wins ?? "—"}V ·{" "}
+                    {r.losses == null
+                      ? "Derrotas não confirmadas"
+                      : r.losses + "D · " + pct(r.wins, r.losses)}
                   </small>
                 )}
               </div>
@@ -518,10 +522,18 @@ export function PlayerSearch({
               </select>
             </h3>
             {!result.complete && (
-              <p>Histórico parcial ou indisponível no cliente.</p>
+              <div className="historyNotice" role="status">
+                {result.historyNote ||
+                  "Histórico parcial ou indisponível no cliente."}
+                <button disabled={busy} onClick={() => lookup(result.name)}>
+                  Tentar novamente
+                </button>
+              </div>
             )}
             {!games.length ? (
-              <small>Nenhuma partida disponível.</small>
+              result.complete && (
+                <small>O cliente não retornou partidas nesta seleção.</small>
+              )
             ) : (
               <>
                 <div className="searchMetrics">
@@ -624,7 +636,10 @@ export function PlayerSearch({
                             {members.length < 10 && (
                               <small>
                                 O cliente retornou {members.length}{" "}
-                                participantes.
+                                {members.length === 1
+                                  ? "participante"
+                                  : "participantes"}
+                                .
                               </small>
                             )}
                             {Array.from(new Set(members.map((m) => m.team)))

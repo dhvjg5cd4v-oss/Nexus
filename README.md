@@ -1,4 +1,4 @@
-# Nexus 1.1.0
+# Nexus 1.1.1
 
 Companion independente para League of Legends no Windows 11 x64. Este produto não é endossado pela Riot Games e não representa a Riot Games nem seus funcionários. League of Legends e Riot Games são marcas da Riot Games, Inc.
 
@@ -40,6 +40,17 @@ Para gerar o instalador no Windows x64, rode `npm run tauri build -- --bundles n
 3. Escolha dois feitiços diferentes para D e F. Na Jungle, inclua Golpear. Feitiços ausentes do inventário ou pares incompletos bloqueiam o envio. A configuração de feitiços é compartilhada entre contas. Confira os perfis antes de ativar.
 4. No **Dashboard**, ligue Auto Runas e Auto Spells de forma independente. Ambos começam desligados. O Nexus aguarda a confirmação do campeão na seleção, inclusive manual, e verifica o turno concluído. Faz uma tentativa por recurso, campeão e partida. Mudanças posteriores no LoL não são reaplicadas continuamente. Consulte os eventos e confira o resultado no cliente antes do carregamento.
 5. Os atrasos de Auto Pick e Auto Ban vão de 0 a 10.000 ms desde a primeira observação do turno ativo. O pré-pick permanece imediato. A medição é aproximada. Um atraso alto pode ultrapassar o tempo restante.
+
+## Nexus 1.1.1 • Correções na Pesquisa
+
+- O placar mantém o espaço dos retratos mesmo quando as imagens falham. Nomes, KDA, itens e estatísticas continuam nas colunas corretas.
+- A busca reconhece mais formatos de histórico e consulta os detalhes de partidas com resumos incompletos. O Nexus exige a identificação do jogador ao recuperar detalhes.
+- Quando o cliente não confirma as derrotas, o Nexus consulta a classificação da mesma fila. Se o total ainda for incerto, a taxa de vitória da temporada fica oculta.
+- Falhas de leitura, restrições de acesso e resultados vazios têm mensagens distintas. Use **Tentar novamente** para repetir uma consulta incompleta.
+
+A disponibilidade dos dados depende do cliente do LoL. O Nexus não importa estatísticas do OP.GG.
+
+A Pesquisa trata um zero no campo de derrotas de terceiros como inconclusivo. Para exibir a porcentagem, exige um valor positivo na consulta inicial ou uma confirmação positiva da classificação com a mesma conta, fila e quantidade de vitórias. Essa cautela também pode ocultar uma sequência invicta legítima. A taxa das partidas recentes é calculada separadamente. A recuperação de resumos tem orçamento de quatro segundos e no máximo três consultas simultâneas. Acesso negado e limites de consulta interrompem a leitura da lista.
 
 ## Nexus 1.1.0 • Pesquisa de jogadores
 
@@ -135,7 +146,7 @@ Durante InProgress, o Nexus consulta por HTTPS a Live Client Data API local na p
 
 O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riotgames.com/docs/lol/riotgames.pem) e eventos WebSocket quando disponíveis. As credenciais ficam no Rust. O catálogo consulta Data Dragon para versões, nomes e retratos. O armazenamento local da interface conserva os metadados de campeões da última versão consultada. Os retratos continuam remotos. A pasta local do aplicativo contém nexus.db com configurações e até 300 eventos.
 
-- Pesquisa usa GET em /riotclient/region-locale, /lol-summoner/v1/alias/lookup, /lol-summoner/v2/summoners/puuid/{puuid}, /lol-summoner/v1/summoners, /lol-ranked/v1/ranked-stats/{puuid}, /lol-match-history/v1/products/lol/{puuid}/matches e /lol-match-history/v1/games/{gameId}. O comando aceita apenas região, Riot ID ou partida da última consulta. A interface recebe campos selecionados, sem PUUID ou ID de conta do jogador. Os itens usam metadados e imagens remotas do Data Dragon.
+- Pesquisa usa GET em /riotclient/region-locale, /lol-summoner/v1/alias/lookup, /lol-summoner/v2/summoners/puuid/{puuid}, /lol-summoner/v1/summoners, /lol-ranked/v1/ranked-stats/{puuid}, /lol-ranked/v1/league-ladders/{puuid}, /lol-match-history/v1/products/lol/{puuid}/matches e /lol-match-history/v1/games/{gameId}. O comando aceita apenas região, Riot ID ou partida da última consulta. A interface recebe campos selecionados, sem PUUID ou ID de conta do jogador. Os itens usam metadados e imagens remotas do Data Dragon.
 - GET em /lol-patch/v1/game-version, /lol-gameflow/v1/gameflow-phase, /lol-matchmaking/v1/ready-check e /lol-champ-select/v1/{session,pickable-champion-ids,bannable-champion-ids}.
 - Se a lista principal de banimentos estiver vazia ou retornar HTTP 404, o monitor consulta /lol-lobby-team-builder/champ-select/v1/bannable-champion-ids. Se ambas as listas estiverem vazias ou ausentes, consulta /lol-champ-select/v1/all-grid-champions e verifica bloqueios, seleções e intenções. Só IDs positivos são elegíveis. Consulte os eventos de Auto Ban no Dashboard para identificar bloqueios ou recusas.
 - POST em /lol-matchmaking/v1/ready-check/accept e PATCH em /lol-champ-select/v1/session/actions/{id}.
@@ -143,6 +154,8 @@ O monitor usa HTTPS em loopback com a [CA da Riot](https://static.developer.riot
 - GET em /lol-perks/v1/pages e /lol-collections/v1/inventories/{summonerId}/spells. PUT em /lol-perks/v1/currentpage e PATCH em /lol-champ-select/v1/session/my-selection para os dois feitiços.
 
 ## Estado da validação
+
+Na 1.1.1, 52 testes passaram. Os novos testes cobrem resumos compactos, números em texto, identidades parciais ou conflitantes, confirmação das derrotas, negativa de acesso e recuperação de partidas com um servidor local de teste. No Chromium, o erro do nome vertical foi reproduzido com retratos bloqueados. Após a correção, itens de 23 pixels e a coluna do jogador foram verificados de 760 a 1800 pixels. A consulta ao perfil real relatado ainda precisa ser validada no LoL.
 
 Na 1.1.0, os 47 testes do núcleo passaram, incluindo validação de Riot ID, perfis privados, identificação de participantes, ranqueadas, partidas repetidas e dados parciais. No Chromium foram verificadas consultas simuladas, detalhes das duas equipes, navegação por participante, persistência e isolamento das listas locais e larguras de 760 a 1450 px. O contrato foi conferido no esquema da LCU. Ainda é necessário validar a busca no cliente real.
 
@@ -180,8 +193,8 @@ O fluxo **Compilar e publicar Nexus** exige que a chave pública de `src-tauri/t
 2. Em uma máquina de confiança, confira a integridade do artefato e assine o EXE extraído. Exemplo para a versão atual, com o caminho da chave configurado na variável de ambiente TAURI_SIGNING_PRIVATE_KEY_PATH e o EXE na pasta release.
 
 ```powershell
-npm run tauri signer sign -- --app-version 1.1.0 release/Nexus_1.1.0_x64-setup.exe
+npm run tauri signer sign -- --app-version 1.1.1 release/Nexus_1.1.1_x64-setup.exe
 node scripts/manifest.mjs release
 ```
 
-3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.1.0. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.
+3. Publique o EXE, .sig, latest.json e SHA256SUMS.txt juntos na release estável da tag v1.1.1. Ajuste versão e tag a cada lançamento. O script verifica assinatura, versão e nome antes de gerar o manifesto. Mantenha uma cópia protegida da chave privada fora do repositório. Sem ela, novas instalações manuais serão necessárias para trocar a chave de confiança.

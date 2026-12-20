@@ -160,6 +160,13 @@
   flex: none;
 }
 span.champIcon {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 1;
+  background: #23354c;
+  overflow: hidden;
+
   font-size: 11px;
 }
 .lookupGame > button {
@@ -216,6 +223,7 @@ span.champIcon {
 .member button {
   padding: 4px;
   color: var(--mint);
+  min-width: 0;
   overflow-wrap: anywhere;
   background: none;
   border: none;
@@ -232,6 +240,7 @@ span.champIcon {
   gap: 3px;
 }
 .itemStrip > * {
+  flex: 0 0 23px;
   width: 23px;
   height: 23px;
   background: #1d2a3d;
@@ -296,6 +305,7 @@ span.champIcon {
   place-items: center;
   position: relative;
 }
+.champIcon img,
 .itemStrip img {
   position: absolute;
   inset: 0;
@@ -304,4 +314,20 @@ span.champIcon {
 .member button small {
   font-size: 11px;
   margin: 2px 0 0;
+}
+.historyNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.member button > span {
+  min-width: 0;
+}
+.member > span:not(.champIcon) {
+  white-space: nowrap;
 }
